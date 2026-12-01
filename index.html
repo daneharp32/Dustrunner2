@@ -673,10 +673,24 @@ function centerMessage(title,subtitle) {
 
 const fixedDt=1/120;
 let accumulator=0;
+
+// Ackermann steering gives the inside front wheel a slightly larger angle
+// than the outside wheel, reducing scrub and making cornering more natural.
+function ackermannSteer(baseAngle,side) {
+  const magnitude=Math.abs(baseAngle);
+  if(magnitude<0.0001) return baseAngle;
+  const wheelbase=2.16;
+  const halfTrack=1.08;
+  const turnRadius=wheelbase/Math.tan(magnitude);
+  const inside=side*Math.sign(baseAngle)>0;
+  const cornerRadius=Math.max(0.45,turnRadius+(inside?-halfTrack:halfTrack));
+  return Math.sign(baseAngle)*Math.atan(wheelbase/cornerRadius);
+}
+
 function simulate(dt) {
   // Smooth abrupt keyboard taps into predictable throttle and steering inputs.
   // The short response delay keeps the truck responsive without snapping its tires loose.
-  steerInput += (steerCommand-steerInput)*(1-Math.exp(-dt*8));
+  steerInput += (steerCommand-steerInput)*(1-Math.exp(-dt*12));
   throttleInput += (throttleCommand-throttleInput)*(1-Math.exp(-dt*5.5));
   forceTotal.set(0,-car.mass*9.81,0);
   torqueTotal.set(0,0,0);
@@ -684,7 +698,7 @@ function simulate(dt) {
   const up=rotateLocal(upLocal);
   const down=rotateLocal(downLocal);
   const speed=car.v.length();
-  const steerMax=THREE.MathUtils.lerp(.30,.13,smoothstep(0,36,speed));
+  const steerMax=THREE.MathUtils.lerp(.40,.25,smoothstep(0,36,speed));
   const steerAngle=steerInput*steerMax;
   const uprightness=up.dot(worldUp);
   const suspensionAuthority=smoothstep(-0.12,0.38,uprightness);
@@ -799,7 +813,7 @@ function simulate(dt) {
   ];
   for(const item of allTires) {
     const s=item.state;
-    const steer=item.isRear?0:s.steer;
+    const steer=item.isRear?0:ackermannSteer(s.steer,s.side);
     const forward=rotateLocal(new THREE.Vector3(Math.sin(steer),0,-Math.cos(steer))).normalize();
     const right=rotateLocal(new THREE.Vector3(Math.cos(steer),0,Math.sin(steer))).normalize();
     // Put tire forces at the bottom of the tire, close to the real contact patch.
@@ -812,7 +826,7 @@ function simulate(dt) {
     // now have enough bite to keep the truck on line and catch a slide.
     // Packed sand: more consistent traction than loose gravel, with a small
     // rear bias difference so the truck can still rotate when deliberately provoked.
-    const surfaceMu=item.isRear?(handbrake?0.58:1.08):1.02;
+    const surfaceMu=item.isRear?(handbrake?0.62:1.12):1.13;
     const grip=normalLoad*surfaceMu;
     let longForce=0;
 
@@ -877,9 +891,14 @@ function simulate(dt) {
     }
   }
 
-  // Aerodynamic drag and mild angular damping. Slightly lower drag lets the
-  // added engine power translate into a higher straight-line top speed.
+  // Aerodynamic drag and moderate downforce. The downforce rises with
+  // horizontal speed so the truck stays planted during fast cornering.
   forceTotal.add(car.v.clone().multiplyScalar(-.21*speed));
+  const groundSpeed=Math.hypot(car.v.x,car.v.z);
+  if(car.grounded) {
+    const downforce=Math.min(4200,groundSpeed*groundSpeed*2.0);
+    forceTotal.addScaledVector(worldUp,-downforce);
+  }
   torqueTotal.add(car.w.clone().multiplyScalar(-78));
 
   // Chassis underside collision / bump-stop protection.
@@ -927,34 +946,29 @@ function simulate(dt) {
     torqueTotal.add(rotateLocal(new THREE.Vector3(pitchTorqueLocal,0,0)));
   }
 
-  // A wider stance plus a grounded-only anti-roll moment keeps quick turns
-  // from tripping the chassis, while leaving airborne rotation unrestricted.
-  if(car.grounded || hasChassisContact) {
-    const uprightCorrection=up.clone().cross(worldUp);
-    torqueTotal.addScaledVector(uprightCorrection,5200);
-    torqueTotal.addScaledVector(car.w,-260);
+  // Dedicated roll control resists tipping without steering the chassis.
+  // It acts around the truck's longitudinal axis only, so it does not oppose
+  // normal yaw/turn-in the way the previous velocity-alignment controller did.
+  if((car.grounded || hasChassisContact) && uprightness>0.20) {
+    const rollAxis=rotateLocal(new THREE.Vector3(0,0,1));
+    const localAngularVelocity=car.w.clone().applyQuaternion(car.q.clone().invert());
+    const rollError=up.clone().cross(worldUp).dot(rollAxis);
+    const rollTorque=clamp(rollError*54000-localAngularVelocity.z*16000,-36000,36000);
+    torqueTotal.addScaledVector(rollAxis,rollTorque);
   }
 
-  // Mild directional stability on packed sand: this damps excess yaw and
-  // gently aligns the chassis with its travel direction. It is reduced with
-  // the handbrake so intentional drifts remain possible and countersteer works.
+  // Only damp yaw when the truck is rotating substantially faster than its
+  // current steering input and available lateral grip would reasonably allow.
+  // Normal turn-in and sustained high-speed cornering are left alone.
   if(car.grounded && uprightness>0.55) {
-    const vehicleForward=rotateLocal(new THREE.Vector3(0,0,-1));
-    const vehicleRight=rotateLocal(new THREE.Vector3(1,0,0));
-    const forwardSpeed=car.v.dot(vehicleForward);
-    const lateralVelocity=car.v.dot(vehicleRight);
-    if(forwardSpeed>2.5) {
-      const sideslip=Math.atan2(lateralVelocity,forwardSpeed);
-      const yawRate=car.w.dot(worldUp);
-      const speedStability=smoothstep(2.5,14,forwardSpeed);
-      const stabilityScale=(handbrake?0.24:1)*speedStability;
-      // Positive sideslip means the truck is moving to its right; yaw must
-      // rotate the nose right (negative world-up torque) to align with travel.
-      // The previous sign did the opposite and amplified a developing spin.
-      const yawAlignment=-sideslip*3900;
-      const yawDamping=-yawRate*1850;
-      torqueTotal.addScaledVector(worldUp,(yawAlignment+yawDamping)*stabilityScale);
-    }
+    const yawRate=car.w.dot(worldUp);
+    const forwardSpeed=Math.abs(car.v.dot(rotateLocal(new THREE.Vector3(0,0,-1))));
+    const requestedYawRate=-car.v.dot(rotateLocal(new THREE.Vector3(0,0,-1)))*Math.tan(steerAngle)/2.16;
+    const yawRateLimit=0.78*9.81/Math.max(2.5,forwardSpeed);
+    const targetYawRate=clamp(requestedYawRate,-yawRateLimit,yawRateLimit);
+    const yawError=yawRate-targetYawRate;
+    const excessiveYaw=Math.sign(yawError)*Math.max(0,Math.abs(yawError)-0.70);
+    torqueTotal.addScaledVector(worldUp,clamp(-excessiveYaw*700,-1800,1800));
   }
 
   const acceleration=forceTotal.clone().multiplyScalar(1/car.mass);
@@ -991,8 +1005,9 @@ function updateVehicleVisuals() {
     const wheel=wheelNodes[i];
     wheel.position.copy(hub);
     const speed=car.v.length();
-    const steerMax=THREE.MathUtils.lerp(.30,.13,smoothstep(0,36,speed));
-    const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-steerInput*steerMax);
+    const steerMax=THREE.MathUtils.lerp(.40,.25,smoothstep(0,36,speed));
+    const wheelSteer=ackermannSteer(steerInput*steerMax,side);
+    const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-wheelSteer);
     const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[i]);
     wheel.quaternion.copy(steerQ).multiply(spinQ);
     const top= new THREE.Vector3(side*.50,.10,-.98);

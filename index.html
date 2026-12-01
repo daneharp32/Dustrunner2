@@ -508,7 +508,7 @@ const frontC=1600;
 const frontUnsprungMass=46;
 const rearFreeLength=.65;
 const rearK=11200;
-const rearC=1650;
+const rearC=1800;
 const rearAxleMass=118;
 const rearRollInertia=235;
 const tireK=108000;
@@ -528,6 +528,10 @@ function localToWorld(local) {
 const pointVelocityScratch=new THREE.Vector3();
 const pointOffsetScratch=new THREE.Vector3();
 const forceOffsetScratch=new THREE.Vector3();
+// Separate storage is essential here: pointVelocity() returns its reusable
+// scratch vector, so a suspension point velocity must be copied before the
+// next pointVelocity() call overwrites that shared result.
+const axlePointVelocityScratch=new THREE.Vector3();
 function pointVelocity(point) {
   pointVelocityScratch.copy(car.v);
   pointOffsetScratch.subVectors(point,car.p);
@@ -1264,7 +1268,7 @@ function centerMessage(title,subtitle) {
   lastBumpMessage=performance.now();
 }
 
-const fixedDt=1/80;
+const fixedDt=1/90;
 let accumulator=0;
 
 // Reuse static simulation descriptors instead of rebuilding arrays and
@@ -1426,8 +1430,12 @@ function simulate(dt) {
     const top=localToWorld(rearTopMounts[i]);
     const springEnd=rearCenter.clone().add(rotateLocal(new THREE.Vector3(side*.72*Math.cos(car.rearRoll),side*.72*Math.sin(car.rearRoll),0)));
     const springLength=Math.max(.15,top.clone().sub(springEnd).dot(up));
-    const axlePointVelocity=pointVelocity(springEnd).add(rotateLocal(new THREE.Vector3(0,-car.rearHeaveV,side*.72*Math.cos(car.rearRoll)*car.rearRollV)));
-    const relativeUpVelocity=pointVelocity(top).sub(axlePointVelocity).dot(up);
+    // Copy axle velocity into independent storage before sampling the top
+    // mount. pointVelocity() reuses its own scratch vector on every call.
+    axlePointVelocityScratch.copy(pointVelocity(springEnd)).add(
+      rotateLocal(new THREE.Vector3(0,-car.rearHeaveV,side*.72*Math.cos(car.rearRoll)*car.rearRollV))
+    );
+    const relativeUpVelocity=pointVelocity(top).sub(axlePointVelocityScratch).dot(up);
     let springForce=(rearK*(rearFreeLength-springLength)-rearC*relativeUpVelocity)*suspensionAuthority;
     springForce=clamp(springForce,-1800,22000);
     car.rearSpringLengths[i]=springLength;

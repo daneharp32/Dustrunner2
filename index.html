@@ -484,19 +484,80 @@ function addWheel(parent) {
   return node;
 }
 function makeShock(parent) {
-  const group=new THREE.Group(); parent.add(group);
-  const casing=new THREE.Mesh(new THREE.CylinderGeometry(.075,.075,.82,12),frameMat);
-  casing.position.y=-.06; group.add(casing);
-  const piston=new THREE.Mesh(new THREE.CylinderGeometry(.032,.032,.72,10),shockMat);
-  piston.position.y=.24; group.add(piston);
-  const rings=[];
-  for(let i=0;i<5;i++) {
-    const ring=new THREE.Mesh(new THREE.TorusGeometry(.095,.022,7,18),springMat);
-    ring.rotation.x=Math.PI/2;
-    ring.position.y=-.35+i*.17;
-    group.add(ring); rings.push(ring);
+  // Detailed telescopic coilover: alloy damper body, polished shaft,
+  // continuous helical spring and formed spring seats.
+  const group=new THREE.Group();
+  parent.add(group);
+
+  const damper=new THREE.Mesh(
+    new THREE.CylinderGeometry(.073,.073,.54,16),
+    frameMat
+  );
+  damper.position.y=-.105;
+  damper.castShadow=true;
+  group.add(damper);
+
+  const lowerCollar=new THREE.Mesh(
+    new THREE.CylinderGeometry(.091,.091,.055,20),
+    alloyMat
+  );
+  lowerCollar.position.y=-.30;
+  group.add(lowerCollar);
+
+  const shaft=new THREE.Mesh(
+    new THREE.CylinderGeometry(.027,.027,.47,12),
+    shockMat
+  );
+  shaft.position.y=.205;
+  shaft.castShadow=true;
+  group.add(shaft);
+
+  const shaftGuide=new THREE.Mesh(
+    new THREE.CylinderGeometry(.052,.052,.10,16),
+    bodyDark
+  );
+  shaftGuide.position.y=.16;
+  group.add(shaftGuide);
+
+  const springPoints=[];
+  const springTurns=8;
+  const springSamples=176;
+  for(let i=0;i<=springSamples;i++) {
+    const t=i/springSamples;
+    const a=t*springTurns*Math.PI*2;
+    springPoints.push(new THREE.Vector3(
+      Math.cos(a)*.112,
+      -.385+t*.77,
+      Math.sin(a)*.112
+    ));
   }
-  return {group,rings};
+  const springCurve=new THREE.CatmullRomCurve3(springPoints);
+  const coil=new THREE.Mesh(
+    new THREE.TubeGeometry(springCurve,springSamples,.019,8,false),
+    springMat
+  );
+  coil.castShadow=true;
+  group.add(coil);
+
+  const seatMaterial=alloyMat;
+  const topSeat=new THREE.Mesh(new THREE.TorusGeometry(.116,.024,8,28),seatMaterial);
+  topSeat.rotation.x=Math.PI/2;
+  topSeat.position.y=.36;
+  group.add(topSeat);
+
+  const bottomSeat=new THREE.Mesh(new THREE.TorusGeometry(.116,.024,8,28),seatMaterial);
+  bottomSeat.rotation.x=Math.PI/2;
+  bottomSeat.position.y=-.36;
+  group.add(bottomSeat);
+
+  const topEye=new THREE.Mesh(new THREE.SphereGeometry(.082,14,12),frameMat);
+  topEye.position.y=.425;
+  group.add(topEye);
+  const bottomEye=new THREE.Mesh(new THREE.SphereGeometry(.082,14,12),frameMat);
+  bottomEye.position.y=-.425;
+  group.add(bottomEye);
+
+  return {group,coil,damper,shaft,topSeat,bottomSeat};
 }
 
 const chassis=addBox(vehicleRoot,bodyMat,[1.72,.38,2.65],[0,0,0]);
@@ -529,8 +590,24 @@ const frontShockVisuals=[makeShock(vehicleRoot),makeShock(vehicleRoot)];
 const rearShockVisuals=[makeShock(vehicleRoot),makeShock(vehicleRoot)];
 const frontArms=[];
 for(let i=0;i<8;i++) frontArms.push(addTube(vehicleRoot,alloyMat,.035));
+const frontJointMaterial=new THREE.MeshStandardMaterial({color:0x455156,metalness:.72,roughness:.34});
+const frontJoints=[];
+for(let i=0;i<12;i++) {
+  const joint=new THREE.Mesh(new THREE.SphereGeometry(.073,12,10),frontJointMaterial);
+  joint.castShadow=true;
+  vehicleRoot.add(joint);
+  frontJoints.push(joint);
+}
 const rearLinks=[];
 for(let i=0;i<5;i++) rearLinks.push(addTube(vehicleRoot,frameMat,.055));
+const rearJointMaterial=new THREE.MeshStandardMaterial({color:0x3d484b,metalness:.68,roughness:.38});
+const rearJoints=[];
+for(let i=0;i<8;i++) {
+  const joint=new THREE.Mesh(new THREE.SphereGeometry(.078,12,10),rearJointMaterial);
+  joint.castShadow=true;
+  vehicleRoot.add(joint);
+  rearJoints.push(joint);
+}
 const axleBeam=addTube(vehicleRoot,frameMat,.105);
 const diffHousing=new THREE.Mesh(new THREE.SphereGeometry(.25,16,12),frameMat);
 vehicleRoot.add(diffHousing);
@@ -741,7 +818,10 @@ function simulate(dt) {
       } else if(throttleInput!==0) {
         // Keep normal throttle demand below the rear axle's full grip budget.
         // This prevents constant wheelspin from stealing all cornering force.
-        longForce=throttleInput*1650;
+        // Increased engine torque for a higher straight-line speed. The tire
+        // grip circle still limits how much of this force can reach the ground.
+        const highSpeedFade=1-smoothstep(36,49,Math.abs(longSpeed));
+        longForce=throttleInput*2150*highSpeedFade;
       } else {
         longForce=-longSpeed*72;
       }
@@ -785,7 +865,7 @@ function simulate(dt) {
 
   // Aerodynamic drag and mild angular damping. Slightly lower drag lets the
   // added engine power translate into a higher straight-line top speed.
-  forceTotal.add(car.v.clone().multiplyScalar(-.29*speed));
+  forceTotal.add(car.v.clone().multiplyScalar(-.25*speed));
   torqueTotal.add(car.w.clone().multiplyScalar(-78));
 
   // Chassis underside collision / bump-stop protection.
@@ -883,17 +963,27 @@ function updateVehicleVisuals() {
     const top= new THREE.Vector3(side*.50,.10,-.98);
     const lowerHub=hub.clone().add(new THREE.Vector3(-side*.12,.10,0));
     const upperHub=hub.clone().add(new THREE.Vector3(0,.24,0));
-    setBeam(frontArms[i*4],new THREE.Vector3(side*.22,-.34,-.74),lowerHub);
-    setBeam(frontArms[i*4+1],new THREE.Vector3(side*.22,-.34,-1.36),lowerHub);
-    setBeam(frontArms[i*4+2],new THREE.Vector3(side*.34,-.02,-.78),upperHub);
-    setBeam(frontArms[i*4+3],new THREE.Vector3(side*.34,-.02,-1.30),upperHub);
+    const lowerFrontPivot=new THREE.Vector3(side*.22,-.34,-.74);
+    const lowerRearPivot=new THREE.Vector3(side*.22,-.34,-1.36);
+    const upperFrontPivot=new THREE.Vector3(side*.34,-.02,-.78);
+    const upperRearPivot=new THREE.Vector3(side*.34,-.02,-1.30);
+    setBeam(frontArms[i*4],lowerFrontPivot,lowerHub);
+    setBeam(frontArms[i*4+1],lowerRearPivot,lowerHub);
+    setBeam(frontArms[i*4+2],upperFrontPivot,upperHub);
+    setBeam(frontArms[i*4+3],upperRearPivot,upperHub);
+    // Spherical pivot and ball-joint caps make the control arms read as
+    // proper articulated suspension components instead of floating rods.
+    const jointPositions=[lowerFrontPivot,lowerRearPivot,upperFrontPivot,upperRearPivot,lowerHub,upperHub];
+    for(let j=0;j<jointPositions.length;j++) {
+      frontJoints[i*6+j].position.copy(jointPositions[j]);
+    }
     const shock=frontShockVisuals[i];
     const shockEnd=hub.clone().add(new THREE.Vector3(0,.18,0));
     const shockStart=top;
     const dir=shockEnd.clone().sub(shockStart);
     shock.group.position.copy(shockStart).add(shockEnd).multiplyScalar(.5);
     shock.group.quaternion.setFromUnitVectors(upLocal,dir.clone().normalize());
-    shock.group.scale.set(1,Math.max(.5,dir.length()),1);
+    shock.group.scale.set(1,Math.max(.36,dir.length()),1);
   }
 
   const rearCenterLocal=new THREE.Vector3(0,-.22-car.rearHeave,1.08);
@@ -924,9 +1014,17 @@ function updateVehicleVisuals() {
     const dir=end.clone().sub(start);
     rearShockVisuals[i].group.position.copy(start).add(end).multiplyScalar(.5);
     rearShockVisuals[i].group.quaternion.setFromUnitVectors(upLocal,dir.clone().normalize());
-    rearShockVisuals[i].group.scale.set(1,Math.max(.5,dir.length()),1);
-    setBeam(rearLinks[i],new THREE.Vector3(side*.62,-.34,1.45),hub.clone().add(new THREE.Vector3(0,.04,.03)));
-    setBeam(rearLinks[i+2],new THREE.Vector3(side*.55,-.28,.76),hub.clone().add(new THREE.Vector3(0,.03,-.05)));
+    rearShockVisuals[i].group.scale.set(1,Math.max(.36,dir.length()),1);
+    const linkOuterA=hub.clone().add(new THREE.Vector3(0,.04,.03));
+    const linkOuterB=hub.clone().add(new THREE.Vector3(0,.03,-.05));
+    const linkInnerA=new THREE.Vector3(side*.62,-.34,1.45);
+    const linkInnerB=new THREE.Vector3(side*.55,-.28,.76);
+    setBeam(rearLinks[i],linkInnerA,linkOuterA);
+    setBeam(rearLinks[i+2],linkInnerB,linkOuterB);
+    rearJoints[i*4].position.copy(linkInnerA);
+    rearJoints[i*4+1].position.copy(linkOuterA);
+    rearJoints[i*4+2].position.copy(linkInnerB);
+    rearJoints[i*4+3].position.copy(linkOuterB);
   }
   setBeam(rearLinks[4],new THREE.Vector3(-.78,-.29,1.02),rightHub.clone().add(new THREE.Vector3(0,.08,0)));
 }

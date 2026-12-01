@@ -665,8 +665,11 @@ function addLoftedShell(parent,stations,material,radialSegments=24) {
     const a=pathA.getPoint(t),b=pathB.getPoint(t);
     for(let j=0;j<radialSegments;j++) {
       const angle=j/radialSegments*Math.PI*2;
-      const x=a.y*Math.cos(angle);
-      const y=a.z+b.y*Math.sin(angle);
+      const c=Math.cos(angle), s=Math.sin(angle);
+      // A gently super-elliptical section gives the hood flatter planes and
+      // straighter shoulders while retaining rounded corners.
+      const x=a.y*Math.sign(c)*Math.pow(Math.abs(c),.82);
+      const y=a.z+b.y*Math.sign(s)*Math.pow(Math.abs(s),.68);
       positions.push(x,y,a.x);
       uvs.push(j/radialSegments,t);
     }
@@ -737,202 +740,262 @@ function addTubeCurve(parent,points,radius,material,segments=40) {
   return mesh;
 }
 
-// Chassis and protection: low, narrow center spine with visible skid plate.
-const chassis=addBox(bodywork,frameMat,[1.68,.26,2.80],[0,-.19,.02]);
-const belly=addBox(bodywork,alloyMat,[1.48,.075,2.36],[0,-.35,.02]);
-addTubeBetween(bodywork,frameMat,.065,new THREE.Vector3(-.77,-.28,-1.45),new THREE.Vector3(-.77,-.28,1.48));
-addTubeBetween(bodywork,frameMat,.065,new THREE.Vector3(.77,-.28,-1.45),new THREE.Vector3(.77,-.28,1.48));
+// Low central chassis and skid plate. The physical wheel centers stay
+// exactly where the suspension expects them; this is a body-only redesign.
+const chassis=addBox(bodywork,frameMat,[1.78,.26,2.92],[0,-.18,.04]);
+const belly=addBox(bodywork,alloyMat,[1.54,.075,2.46],[0,-.35,.02]);
+addTubeBetween(bodywork,frameMat,.055,new THREE.Vector3(-.83,-.28,-1.72),new THREE.Vector3(-.83,-.28,1.70));
+addTubeBetween(bodywork,frameMat,.055,new THREE.Vector3(.83,-.28,-1.72),new THREE.Vector3(.83,-.28,1.70));
 
-// Rounded one-piece front clip: the cross section swells over the tires,
-// tapers toward the grille and falls away at the rear edge.
-const hood=addLoftedShell(bodywork,[
-  {z:-1.98,width:.55,centerY:.25,height:.13},
-  {z:-1.82,width:.69,centerY:.26,height:.19},
-  {z:-1.55,width:.77,centerY:.27,height:.23},
-  {z:-1.18,width:.77,centerY:.27,height:.23},
-  {z:-.86,width:.70,centerY:.25,height:.20},
-  {z:-.67,width:.59,centerY:.23,height:.15}
-],bodyMat,32);
-// Twin pinstripes follow the hood crown and reinforce its tapered shape.
-for(const side of [-1,1]) {
-  addTubeCurve(bodywork,[
-    [side*.19,.47,-1.78],[side*.22,.49,-1.50],
-    [side*.22,.49,-1.20],[side*.19,.45,-.91]
-  ],.012,bodyAccent,24);
-}
+// Wider, longer front clip with a flatter crown and straight shoulder lines.
+// The widest section sits over the front axle so the hood flows into fenders.
+addLoftedShell(bodywork,[
+  {z:-2.18,width:.69,centerY:.17,height:.17},
+  {z:-1.98,width:.82,centerY:.18,height:.22},
+  {z:-1.66,width:.92,centerY:.19,height:.23},
+  {z:-1.28,width:.94,centerY:.19,height:.23},
+  {z:-.94,width:.89,centerY:.18,height:.21},
+  {z:-.68,width:.73,centerY:.16,height:.16}
+],bodyMat,36);
 
-// Curved front and rear quarter skins form real openings around the tires.
-// Their arched lower contours leave the wheel travel visibly unobstructed.
-const frontArchCommands=[
-  ["M",-2.00,.06],["L",-2.00,.26],
-  ["Q",-1.94,.46,-1.74,.51],
-  ["Q",-1.42,.59,-1.04,.50],
-  ["Q",-.78,.47,-.58,.40],
-  ["L",-.58,-.60],
-  ["Q",-.66,-.76,-.78,-.73],
-  ["Q",-.91,-.70,-.97,-.48],
-  ["Q",-1.08,-.12,-1.19,-.48],
-  ["Q",-1.26,-.70,-1.39,-.73],
-  ["Q",-1.52,-.76,-1.60,-.60],
-  ["L",-2.00,.06]
+// Each front wheel arch is part of a continuous quarter panel that joins the
+// hood, lower door and rocker. The opening radius is only slightly larger
+// than the tire, eliminating the oversized detached fender look.
+const frontQuarter=[
+  ["M",-2.18,-.22],["L",-2.18,.10],
+  ["Q",-2.12,.28,-1.92,.32],
+  ["Q",-1.72,.37,-1.49,.32],
+  ["Q",-1.27,.28,-1.08,.31],
+  ["Q",-.82,.34,-.58,.22],
+  ["L",-.53,-.30],
+  ["Q",-.55,-.50,-.64,-.55],
+  ["Q",-.69,-.72,-.83,-.72],
+  ["Q",-.96,-.72,-1.00,-.48],
+  ["Q",-1.08,-.17,-1.16,-.48],
+  ["Q",-1.22,-.72,-1.38,-.72],
+  ["Q",-1.53,-.72,-1.59,-.55],
+  ["Q",-1.66,-.47,-1.72,-.30],
+  ["L",-1.81,-.24],
+  ["Q",-2.00,-.18,-2.18,-.22]
 ];
-const rearArchCommands=[
-  ["M",.48,.05],["L",.48,-.60],
-  ["Q",.56,-.76,.68,-.73],
-  ["Q",.81,-.70,.87,-.48],
-  ["Q",1.08,-.12,1.29,-.48],
-  ["Q",1.36,-.70,1.49,-.73],
-  ["Q",1.61,-.76,1.69,-.60],
-  ["L",1.93,.05],
-  ["L",1.91,.27],
-  ["Q",1.83,.47,1.62,.50],
-  ["Q",1.08,.58,.76,.50],
-  ["Q",.56,.47,.48,.36]
+const rearQuarter=[
+  ["M",.43,-.22],["L",.43,.09],
+  ["Q",.49,.28,.70,.31],
+  ["Q",1.02,.36,1.34,.32],
+  ["Q",1.73,.30,1.96,.14],
+  ["L",2.02,-.24],
+  ["L",1.70,-.29],
+  ["Q",1.66,-.49,1.58,-.55],
+  ["Q",1.52,-.72,1.38,-.72],
+  ["Q",1.24,-.72,1.18,-.48],
+  ["Q",1.08,-.17,.98,-.48],
+  ["Q",.92,-.72,.76,-.72],
+  ["Q",.61,-.72,.55,-.55],
+  ["Q",.47,-.46,.43,-.22]
+];
+const centerDoor=[
+  ["M",-.61,-.25],["L",-.59,.19],
+  ["Q",-.55,.31,-.39,.33],
+  ["L",.39,.33],
+  ["Q",.56,.31,.60,.19],
+  ["L",.61,-.25],
+  ["Q",0,-.31,-.61,-.25]
 ];
 for(const side of [-1,1]) {
-  addCurvedSideSkin(bodywork,side,frontArchCommands,bodyMat,1.105,.095,.035);
-  addCurvedSideSkin(bodywork,side,rearArchCommands,bodyMat,1.145,.105,.04);
-  for(const [wheelZ,radius] of [[-1.08,.625],[1.08,.625]]) {
+  // Main front/rear skins and the lower center cab/rocker side share a
+  // common outer plane so no fender or door panel floats beside the truck.
+  addCurvedSideSkin(bodywork,side,frontQuarter,bodyMat,.94,.105,.04);
+  addCurvedSideSkin(bodywork,side,centerDoor,bodyMat,.94,.105,.035);
+  addCurvedSideSkin(bodywork,side,rearQuarter,bodyMat,.94,.105,.04);
+
+  // Integrated rolled fender lips follow the tire radius closely.
+  for(const wheelZ of [-1.08,1.08]) {
     const arc=[];
-    for(let i=0;i<=32;i++) {
-      const a=i/32*Math.PI;
-      arc.push([side*1.255,-.74+radius*Math.sin(a),wheelZ+radius*Math.cos(a)]);
+    const r=.565, centerY=-.74;
+    for(let i=0;i<=36;i++) {
+      const a=i/36*Math.PI;
+      arc.push([side*1.045,centerY+r*Math.sin(a),wheelZ+r*Math.cos(a)]);
     }
-    addTubeCurve(bodywork,arc,.032,trimMat,48);
+    addTubeCurve(bodywork,arc,.026,bodyDark,52);
   }
-}
 
-// Tapered lower cab sides and doors. The roof is narrower than the beltline,
-// giving the cab a proper greenhouse rather than a rectangular black box.
-const doorCommands=[
-  ["M",-.57,.04],["L",-.53,.36],
-  ["Q",-.49,.47,-.32,.48],
-  ["L",.37,.48],
-  ["Q",.55,.47,.60,.34],
-  ["L",.59,.05],
-  ["Q",.04,-.015,-.57,.04]
-];
-for(const side of [-1,1]) {
-  addCurvedSideSkin(bodywork,side,doorCommands,bodyMat,.835,.055,.035);
-  // Narrow ochre beltline highlight, following the curved door crease.
+  // A subtle straight shoulder crease ties the round arches into the long
+  // horizontal body side; all trim is embedded against the body skin.
   addTubeCurve(bodywork,[
-    [side*.895,.42,-.43],[side*.90,.45,-.16],
-    [side*.90,.45,.16],[side*.89,.41,.48]
-  ],.018,bodyAccent,24);
-  addTubeBetween(bodywork,trimMat,.055,new THREE.Vector3(side*.88,-.20,-.52),new THREE.Vector3(side*.88,-.20,.56));
-  addTubeBetween(bodywork,alloyMat,.032,new THREE.Vector3(side*.93,-.28,-.50),new THREE.Vector3(side*.93,-.28,.56));
+    [side*1.045,.26,-1.91],
+    [side*1.045,.285,-1.62],
+    [side*1.045,.27,-1.33],
+    [side*1.045,.265,-.82],
+    [side*1.045,.285,-.42],
+    [side*1.045,.285,.40],
+    [side*1.045,.28,.78],
+    [side*1.045,.275,1.68],
+    [side*1.045,.20,1.94]
+  ],.014,bodyAccent,72);
+
+  // Door seams, narrow rocker trim and recessed handle sit on the surface.
+  addTubeCurve(bodywork,[
+    [side*1.052,.24,-.48],[side*1.052,.25,-.30],
+    [side*1.052,.25,.20],[side*1.052,.23,.48]
+  ],.012,trimMat,24);
+  addBox(bodywork,trimMat,[.025,.045,.14],[side*1.055,.21,.40]);
+  addTubeBetween(bodywork,frameMat,.052,
+    new THREE.Vector3(side*.99,-.24,-.55),
+    new THREE.Vector3(side*.99,-.24,.55));
 }
 
-// Cab glazing is made from tapered planes with a leaned-back windshield,
-// slanted rear window and narrower side windows.
-glassMat.side=THREE.DoubleSide;
+// Hood top details are narrow and follow the surface instead of sitting on it.
+for(const side of [-1,1]) {
+  addTubeCurve(bodywork,[
+    [side*.16,.405,-1.86],
+    [side*.18,.425,-1.57],
+    [side*.18,.425,-1.20],
+    [side*.15,.39,-.88]
+  ],.012,bodyAccent,32);
+}
+
+// Front nose, inset grille and compact tubular bumper. All pieces tuck into
+// the leading edge of the hood instead of projecting as a broad black slab.
+addBox(bodywork,trimMat,[.88,.18,.045],[0,.12,-2.155]);
+for(let i=0;i<6;i++) {
+  addBox(bodywork,alloyMat,[.72,.012,.012],[0,.055+i*.025,-2.181]);
+}
+for(const side of [-1,1]) {
+  addBox(bodywork,bodyDark,[.31,.16,.065],[side*.60,.22,-2.15]);
+  addBox(bodywork,lampMat,[.22,.105,.032],[side*.60,.23,-2.188]);
+  addTubeBetween(bodywork,frameMat,.048,
+    new THREE.Vector3(side*.94,-.13,-2.13),
+    new THREE.Vector3(side*.79,.015,-2.19));
+}
+addTubeCurve(bodywork,[
+  [-.94,-.13,-2.18],[-.68,-.18,-2.205],[0,-.19,-2.22],
+  [.68,-.18,-2.205],[.94,-.13,-2.18]
+],.058,frameMat,40);
+addBox(bodywork,alloyMat,[1.30,.075,.32],[0,-.31,-1.73]);
+
+// Cab lower cowl and sloped greenhouse. The cab is shorter and lower,
+// centered between the axles, with a noticeably raked windshield and roof.
+addBox(bodywork,bodyDark,[1.50,.18,.22],[0,.22,-.58]);
 addQuad(bodywork,[
-  [-.64,.46,-.63],[.64,.46,-.63],
-  [.57,.98,-.39],[-.57,.98,-.39]
+  [-.65,.40,-.65],[.65,.40,-.65],
+  [.57,.91,-.39],[-.57,.91,-.39]
 ],glassMat);
 addQuad(bodywork,[
-  [-.57,.98,.40],[.57,.98,.40],
-  [.62,.47,.60],[-.62,.47,.60]
+  [-.57,.91,.39],[.57,.91,.39],
+  [.62,.43,.59],[-.62,.43,.59]
 ],glassMat);
 for(const side of [-1,1]) {
   addQuad(bodywork,[
-    [side*.78,.50,-.42],[side*.78,.50,.45],
-    [side*.62,.94,.34],[side*.62,.94,-.30]
+    [side*.79,.44,-.43],[side*.79,.44,.43],
+    [side*.63,.90,.32],[side*.63,.90,-.30]
   ],glassMat);
-  // Subtle window surround and strong A/B pillars.
-  addTubeBetween(bodywork,frameMat,.045,new THREE.Vector3(side*.79,.42,-.62),new THREE.Vector3(side*.63,1.00,-.39));
-  addTubeBetween(bodywork,frameMat,.042,new THREE.Vector3(side*.79,.42,.60),new THREE.Vector3(side*.63,1.00,.40));
-  addTubeBetween(bodywork,frameMat,.032,new THREE.Vector3(side*.77,.50,.02),new THREE.Vector3(side*.63,.94,.02));
-  addTubeBetween(bodywork,alloyMat,.022,new THREE.Vector3(side*.78,.67,-.45),new THREE.Vector3(side*.98,.70,-.50));
-  const mirror=new THREE.Mesh(new THREE.SphereGeometry(.09,12,10),trimMat);
-  mirror.scale.set(1.35,.72,.75);
-  mirror.position.set(side*1.00,.70,-.51); bodywork.add(mirror);
+  addTubeBetween(bodywork,frameMat,.042,
+    new THREE.Vector3(side*.80,.40,-.64),
+    new THREE.Vector3(side*.64,.96,-.39));
+  addTubeBetween(bodywork,frameMat,.040,
+    new THREE.Vector3(side*.80,.40,.59),
+    new THREE.Vector3(side*.64,.96,.39));
+  addTubeBetween(bodywork,frameMat,.030,
+    new THREE.Vector3(side*.79,.45,.01),
+    new THREE.Vector3(side*.64,.90,.01));
+  // Compact mirrors are mounted directly to the A-pillars.
+  addTubeBetween(bodywork,alloyMat,.022,
+    new THREE.Vector3(side*.78,.65,-.48),
+    new THREE.Vector3(side*.96,.67,-.52));
+  const mirror=new THREE.Mesh(new THREE.SphereGeometry(.065,12,10),trimMat);
+  mirror.scale.set(1.3,.72,.8);
+  mirror.position.set(side*.98,.68,-.52);
+  bodywork.add(mirror);
 }
 
-// Rounded, compact roof with raised cage rails and a small race light pod.
-addRoundedTopPanel(bodywork,1.40,1.04,.105,[0,1.00,.01],bodyDark,.20);
-addTubeBetween(bodywork,frameMat,.046,new THREE.Vector3(-.67,1.10,-.39),new THREE.Vector3(.67,1.10,-.39));
-addTubeBetween(bodywork,frameMat,.046,new THREE.Vector3(-.67,1.10,.40),new THREE.Vector3(.67,1.10,.40));
-addTubeBetween(bodywork,frameMat,.04,new THREE.Vector3(-.67,1.08,.01),new THREE.Vector3(.67,1.08,.01));
-addBox(bodywork,trimMat,[.92,.075,.15],[0,1.19,-.31]);
+// Low, softly rounded roof with a small overhang; it is aligned with the
+// greenhouse rather than appearing as a separate floating rectangular box.
+addRoundedTopPanel(bodywork,1.32,.92,.085,[0,.94,.00],bodyDark,.16);
+addTubeBetween(bodywork,frameMat,.038,
+  new THREE.Vector3(-.64,1.015,-.37),new THREE.Vector3(.64,1.015,-.37));
+addTubeBetween(bodywork,frameMat,.038,
+  new THREE.Vector3(-.64,1.015,.36),new THREE.Vector3(.64,1.015,.36));
+addTubeBetween(bodywork,frameMat,.032,
+  new THREE.Vector3(-.64,1.00,.00),new THREE.Vector3(.64,1.00,.00));
+addBox(bodywork,trimMat,[.86,.055,.13],[0,1.055,-.30]);
 for(let i=0;i<7;i++) {
-  const lamp=new THREE.Mesh(new THREE.SphereGeometry(.052,12,8),lampMat);
-  lamp.scale.set(1,.72,.72);
-  lamp.position.set(-.39+i*.13,1.20,-.37);
+  const lamp=new THREE.Mesh(new THREE.SphereGeometry(.046,12,8),lampMat);
+  lamp.scale.set(1,.75,.75);
+  lamp.position.set(-.36+i*.12,1.09,-.34);
   bodywork.add(lamp);
 }
 
-// Open rear bed: a low floor, shaped sidewalls and a rounded rear panel;
-// no giant rectangular side slabs.
-addRoundedTopPanel(bodywork,1.35,.93,.075,[0,.20,1.25],bodyDark,.10);
-const bedSideCommands=[
-  ["M",.58,.16],["L",.60,.39],
-  ["Q",.65,.48,.82,.49],
-  ["L",1.62,.46],
-  ["Q",1.82,.43,1.90,.29],
-  ["L",1.91,.15],
-  ["Q",1.22,.08,.58,.16]
-];
+// Open rear bed with a full-width floor and continuous rear quarter skins.
+addBox(bodywork,bodyDark,[1.86,.10,1.08],[0,.08,1.28]);
+addBox(bodywork,frameMat,[1.48,.08,.12],[0,.16,.75]);
+addBox(bodywork,bodyMat,[1.78,.36,.10],[0,.18,2.00]);
+addTubeBetween(bodywork,frameMat,.04,
+  new THREE.Vector3(-.91,.36,2.04),new THREE.Vector3(.91,.36,2.04));
 for(const side of [-1,1]) {
-  addCurvedSideSkin(bodywork,side,bedSideCommands,bodyMat,.90,.065,.035);
-  addTubeBetween(bodywork,frameMat,.035,new THREE.Vector3(side*.84,.50,.77),new THREE.Vector3(side*.84,.47,1.72));
-  addTubeBetween(bodywork,trimMat,.04,new THREE.Vector3(side*.82,.12,.73),new THREE.Vector3(side*.82,.12,1.75));
+  addTubeBetween(bodywork,frameMat,.035,
+    new THREE.Vector3(side*.91,.34,.66),
+    new THREE.Vector3(side*.91,.31,1.92));
+  addTubeBetween(bodywork,trimMat,.035,
+    new THREE.Vector3(side*.88,.12,.69),
+    new THREE.Vector3(side*.88,.12,1.84));
 }
 
-// Rear tubular cage/bed hoop, tied into the chassis rather than a solid box.
+// Rear cage is tied to the bed rails and the frame. It remains behind the cab
+// so its geometry doesn't overlap the glass or roof.
 for(const side of [-1,1]) {
-  addTubeBetween(bodywork,frameMat,.05,new THREE.Vector3(side*.67,.17,.55),new THREE.Vector3(side*.80,.87,1.56));
-  addTubeBetween(bodywork,frameMat,.045,new THREE.Vector3(side*.80,.87,1.56),new THREE.Vector3(side*.80,.23,1.78));
-  addTubeBetween(bodywork,alloyMat,.032,new THREE.Vector3(side*.67,.23,.76),new THREE.Vector3(-side*.67,.23,.76));
+  addTubeBetween(bodywork,frameMat,.048,
+    new THREE.Vector3(side*.66,.15,.58),
+    new THREE.Vector3(side*.78,.82,1.55));
+  addTubeBetween(bodywork,frameMat,.044,
+    new THREE.Vector3(side*.78,.82,1.55),
+    new THREE.Vector3(side*.78,.22,1.87));
+  addTubeBetween(bodywork,alloyMat,.030,
+    new THREE.Vector3(side*.66,.20,.77),
+    new THREE.Vector3(-side*.66,.20,.77));
 }
-addTubeBetween(bodywork,frameMat,.05,new THREE.Vector3(-.80,.87,1.56),new THREE.Vector3(.80,.87,1.56));
-addTubeBetween(bodywork,frameMat,.04,new THREE.Vector3(-.80,.66,1.78),new THREE.Vector3(.80,.66,1.78));
+addTubeBetween(bodywork,frameMat,.045,
+  new THREE.Vector3(-.78,.82,1.55),new THREE.Vector3(.78,.82,1.55));
+addTubeBetween(bodywork,frameMat,.040,
+  new THREE.Vector3(-.78,.62,1.87),new THREE.Vector3(.78,.62,1.87));
 
-// Rear spare tire sits flat in the bed with a visible steel wheel.
+// Spare is laid flat in the bed; its bottom now sits on the bed floor.
 const spareTire=new THREE.Mesh(new THREE.TorusGeometry(.30,.105,12,36),tireMat);
 spareTire.rotation.x=Math.PI/2;
-spareTire.position.set(0,.34,1.30);
+spareTire.position.set(0,.30,1.30);
 bodywork.add(spareTire);
 const spareRim=new THREE.Mesh(new THREE.CylinderGeometry(.19,.19,.13,24),rimMat);
-spareRim.position.set(0,.36,1.30);
+spareRim.position.set(0,.32,1.30);
 bodywork.add(spareRim);
 
-// Front grille, lights and tubular bumper follow the tapered nose.
-addBox(bodywork,trimMat,[.86,.21,.075],[0,.19,-1.946]);
-for(let i=0;i<6;i++) {
-  addBox(bodywork,alloyMat,[.74,.012,.018],[0,.10+i*.031,-1.990]);
-}
-for(const side of [-1,1]) {
-  const headlamp=new THREE.Mesh(new THREE.BoxGeometry(.26,.13,.055),lampMat);
-  headlamp.position.set(side*.58,.30,-1.94); bodywork.add(headlamp);
-  addBox(bodywork,bodyDark,[.32,.18,.075],[side*.58,.30,-1.91]);
-  addTubeBetween(bodywork,frameMat,.07,new THREE.Vector3(side*.92,-.10,-1.94),new THREE.Vector3(side*.82,.05,-1.97));
-  addTubeBetween(bodywork,frameMat,.06,new THREE.Vector3(side*.82,.05,-1.97),new THREE.Vector3(side*.60,.07,-1.98));
-}
+// Small rear bumper and taillights stay within the body envelope.
 addTubeCurve(bodywork,[
-  [-.94,-.12,-1.98],[-.70,-.16,-2.02],[0,-.18,-2.04],
-  [.70,-.16,-2.02],[.94,-.12,-1.98]
-],.065,frameMat,32);
-addBox(bodywork,alloyMat,[1.20,.07,.38],[0,-.31,-1.51]);
+  [-.90,-.12,2.04],[-.60,-.16,2.08],[0,-.17,2.09],
+  [.60,-.16,2.08],[.90,-.12,2.04]
+],.052,frameMat,36);
+for(const side of [-1,1]) {
+  addBox(bodywork,redLampMat,[.10,.18,.03],[side*.75,.24,2.04]);
+}
 
-// Side number cards and restrained race details.
+// Race number plates are nearly flush with the side, with no protruding
+// rectangular graphics panel.
 const numberCanvas=document.createElement("canvas");
 numberCanvas.width=256; numberCanvas.height=192;
 const nctx=numberCanvas.getContext("2d");
-nctx.fillStyle="#222a2d"; nctx.fillRect(0,0,256,192);
-nctx.fillStyle="#d5a33c"; nctx.fillRect(0,0,13,192);
-nctx.fillStyle="#f5f0e4"; nctx.font="bold 112px Arial";
+nctx.fillStyle="#20282d"; nctx.fillRect(0,0,256,192);
+nctx.fillStyle="#d8a34a"; nctx.fillRect(0,0,12,192);
+nctx.fillStyle="#f5f0e4"; nctx.font="bold 110px Arial";
 nctx.textAlign="center"; nctx.textBaseline="middle";
 nctx.fillText("27",138,98);
 const numberTexture=new THREE.CanvasTexture(numberCanvas);
 const numberMaterial=new THREE.MeshBasicMaterial({map:numberTexture,side:THREE.DoubleSide});
 for(const side of [-1,1]) {
-  const plate=new THREE.Mesh(new THREE.PlaneGeometry(.38,.26),numberMaterial);
+  const plate=new THREE.Mesh(new THREE.PlaneGeometry(.32,.22),numberMaterial);
   plate.rotation.y=side*Math.PI/2;
-  plate.position.set(side*.90,.31,.08);
+  plate.position.set(side*1.052,.20,.07);
   bodywork.add(plate);
-  addTubeBetween(bodywork,alloyMat,.018,new THREE.Vector3(side*.905,.22,.43),new THREE.Vector3(side*.905,.22,.51));
 }
+
+// Independent suspension visuals retain the same chassis and wheel locations.
 
 // Independent suspension visuals remain mounted at the original physical
 // wheel centers; this redesign changes the shell and wheel appearance only.

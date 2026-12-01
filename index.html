@@ -762,9 +762,12 @@ addLoftedShell(bodywork,[
 // different static heights, so each opening is centered on its own wheel.
 // The arch is a wide, shallow ellipse whose ends stop above the tire center;
 // this keeps the bedsides from hanging down over the wheel sidewalls.
-const frontWheelArch={z:-1.08,y:-.84,radiusZ:.67,radiusY:.67};
-const rearWheelArch={z:1.08,y:-.74,radiusZ:.69,radiusY:.69};
-const archStartAngle=32*Math.PI/180;
+// Arches include clearance for the suspension's full compression travel.
+// Wheel centers can rise to y=-.39 front and y=-.42 rear; the raised arch
+// crowns sit above the tire+tread envelope at those limits.
+const frontWheelArch={z:-1.08,y:-.78,radiusZ:.80,radiusY:1.04,flareX:1.15};
+const rearWheelArch={z:1.08,y:-.70,radiusZ:.82,radiusY:.97,flareX:1.19};
+const archStartAngle=40*Math.PI/180;
 const archEndAngle=Math.PI-archStartAngle;
 function wheelArchPoint(arch,angle) {
   return {
@@ -817,11 +820,11 @@ const centerDoor=[
   ["Q",0,-.31,-.61,-.25]
 ];
 for(const side of [-1,1]) {
-  // Main front/rear skins and the lower center cab/rocker side share a
-  // common outer plane so no fender or door panel floats beside the truck.
-  addCurvedSideSkin(bodywork,side,frontQuarter,bodyMat,.94,.105,.04);
+  // Slightly wider quarter skins step outward from the door skins.
+  // The bevel rounds that step into a subtle, body-colored fender flare.
+  addCurvedSideSkin(bodywork,side,frontQuarter,bodyMat,.96,.15,.055);
   addCurvedSideSkin(bodywork,side,centerDoor,bodyMat,.94,.105,.035);
-  addCurvedSideSkin(bodywork,side,rearQuarter,bodyMat,.94,.105,.04);
+  addCurvedSideSkin(bodywork,side,rearQuarter,bodyMat,1.00,.15,.055);
 
   // A slim rolled edge follows only the raised upper arch, rather than
   // forming a dark half-ring that visually hangs down over each tire.
@@ -830,23 +833,23 @@ for(const side of [-1,1]) {
     for(let i=0;i<=48;i++) {
       const angle=archStartAngle+(archEndAngle-archStartAngle)*i/48;
       const point=wheelArchPoint(arch,angle);
-      arc.push([side*1.065,point.y,point.z]);
+      arc.push([side*arch.flareX,point.y,point.z]);
     }
-    addTubeCurve(bodywork,arc,.024,fenderMat,60);
+    addTubeCurve(bodywork,arc,.027,fenderMat,60);
   }
 
   // A subtle straight shoulder crease ties the round arches into the long
   // horizontal body side; all trim is embedded against the body skin.
   addTubeCurve(bodywork,[
-    [side*1.045,.26,-1.91],
-    [side*1.045,.285,-1.62],
-    [side*1.045,.27,-1.33],
-    [side*1.045,.265,-.82],
+    [side*1.11,.26,-1.91],
+    [side*1.11,.285,-1.62],
+    [side*1.11,.27,-1.33],
+    [side*1.11,.265,-.82],
     [side*1.045,.285,-.42],
     [side*1.045,.285,.40],
-    [side*1.045,.28,.78],
-    [side*1.045,.275,1.68],
-    [side*1.045,.20,1.94]
+    [side*1.15,.28,.78],
+    [side*1.15,.275,1.68],
+    [side*1.15,.20,1.94]
   ],.014,bodyAccent,72);
 
   // Door seams, narrow rocker trim and recessed handle sit on the surface.

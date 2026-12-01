@@ -504,7 +504,7 @@ function resetVehicle() {
   car.rearSpringForces=[0,0];
   car.rearNormalLoads=[0,0];
   car.wheelSpin=[0,0,0,0];
-  camYaw=0; camDistance=8.8;
+  camYaw=0; camPitch=.38; camDistance=8.8;
   centerMessage("READY TO TEST","WASHBOARD SECTION FIRST");
 }
 
@@ -798,7 +798,7 @@ function updateHud() {
   $("rearRollText").textContent="ROLL "+(car.rearRoll*180/Math.PI).toFixed(1)+"°";
 }
 
-let camYaw=0, camDistance=8.8;
+let camYaw=0, camPitch=.38, camDistance=8.8;
 let dragging=false, previousPointer={x:0,y:0};
 renderer.domElement.addEventListener("pointerdown",(e)=>{
   dragging=true; previousPointer.x=e.clientX; previousPointer.y=e.clientY;
@@ -810,7 +810,7 @@ renderer.domElement.addEventListener("pointermove",(e)=>{
   const dy=e.clientY-previousPointer.y;
   previousPointer.x=e.clientX; previousPointer.y=e.clientY;
   camYaw-=dx*.006;
-  camera.position.y=clamp(camera.position.y-dy*.018,2.4,10);
+  camPitch=clamp(camPitch+dy*.004,.12,.82);
 });
 renderer.domElement.addEventListener("pointerup",()=>{dragging=false;});
 renderer.domElement.addEventListener("pointercancel",()=>{dragging=false;});
@@ -822,8 +822,9 @@ const cameraTarget=new THREE.Vector3();
 const cameraDesired=new THREE.Vector3();
 function updateCamera(dt) {
   cameraTarget.copy(car.p).add(new THREE.Vector3(0,.78,0));
-  const behind=new THREE.Vector3(0,3.65,camDistance);
-  // Follow the vehicle's heading, while keeping the orbit controlled by the mouse.
+  const behind=new THREE.Vector3(0,0,camDistance);
+  // Mouse drag controls orbit pitch/yaw; the camera also follows vehicle heading.
+  behind.applyAxisAngle(new THREE.Vector3(1,0,0),-camPitch);
   behind.applyAxisAngle(worldUp,camYaw);
   const yawOnly=new THREE.Quaternion().setFromAxisAngle(worldUp,Math.atan2(
     2*(car.q.w*car.q.y+car.q.x*car.q.z),

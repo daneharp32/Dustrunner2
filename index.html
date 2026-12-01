@@ -449,15 +449,20 @@ function rotateLocal(v) { return v.clone().applyQuaternion(car.q); }
 const vehicleRoot=new THREE.Group();
 scene.add(vehicleRoot);
 
-const frameMat=new THREE.MeshStandardMaterial({color:0x29343a,metalness:.62,roughness:.48});
-const bodyMat=new THREE.MeshStandardMaterial({color:0x9c572f,metalness:.25,roughness:.68});
-const bodyDark=new THREE.MeshStandardMaterial({color:0x30383a,metalness:.2,roughness:.7});
-const alloyMat=new THREE.MeshStandardMaterial({color:0xaab1ac,metalness:.75,roughness:.3});
-const shockMat=new THREE.MeshStandardMaterial({color:0xd9ddd4,metalness:.8,roughness:.28});
-const springMat=new THREE.MeshStandardMaterial({color:0xd58e48,metalness:.45,roughness:.42});
-const tireMat=new THREE.MeshStandardMaterial({color:0x171b1c,roughness:.94});
-const rimMat=new THREE.MeshStandardMaterial({color:0x939d9a,metalness:.8,roughness:.3});
-const glassMat=new THREE.MeshStandardMaterial({color:0x30434a,metalness:.2,roughness:.28,transparent:true,opacity:.82});
+const frameMat=new THREE.MeshStandardMaterial({color:0x20282d,metalness:.64,roughness:.42});
+const bodyMat=new THREE.MeshStandardMaterial({color:0xb83b2c,metalness:.18,roughness:.48});
+const bodyAccent=new THREE.MeshStandardMaterial({color:0xe0a52a,metalness:.14,roughness:.54});
+const bodyDark=new THREE.MeshStandardMaterial({color:0x242b2e,metalness:.25,roughness:.68});
+const fenderMat=new THREE.MeshStandardMaterial({color:0x9d3027,metalness:.12,roughness:.62});
+const alloyMat=new THREE.MeshStandardMaterial({color:0xaeb7b8,metalness:.78,roughness:.28});
+const shockMat=new THREE.MeshStandardMaterial({color:0xd8dfe0,metalness:.82,roughness:.22});
+const springMat=new THREE.MeshStandardMaterial({color:0xd18b35,metalness:.5,roughness:.38});
+const tireMat=new THREE.MeshStandardMaterial({color:0x15191a,roughness:.98});
+const rimMat=new THREE.MeshStandardMaterial({color:0x8f999d,metalness:.82,roughness:.3});
+const glassMat=new THREE.MeshStandardMaterial({color:0x1a3039,metalness:.35,roughness:.2,transparent:true,opacity:.82});
+const trimMat=new THREE.MeshStandardMaterial({color:0x111719,metalness:.34,roughness:.62});
+const lampMat=new THREE.MeshStandardMaterial({color:0xe4edf0,emissive:0xa3c5d4,emissiveIntensity:.72,metalness:.12,roughness:.2});
+const redLampMat=new THREE.MeshStandardMaterial({color:0x9f2019,emissive:0x67110d,emissiveIntensity:.55,roughness:.3});
 
 function addBox(parent,material,size,position) {
   const mesh=new THREE.Mesh(new THREE.BoxGeometry(size[0],size[1],size[2]),material);
@@ -644,20 +649,7 @@ vehicleRoot.add(bodywork);
 // Trophy-truck body colors: race red/orange, warm yellow accents and exposed
 // charcoal structure. The panels are separated so the silhouette reads as a
 // purpose-built long-travel race truck rather than a single solid block.
-const frameMat=new THREE.MeshStandardMaterial({color:0x20282d,metalness:.64,roughness:.42});
-const bodyMat=new THREE.MeshStandardMaterial({color:0xb83b2c,metalness:.18,roughness:.48});
-const bodyAccent=new THREE.MeshStandardMaterial({color:0xe0a52a,metalness:.14,roughness:.54});
-const bodyDark=new THREE.MeshStandardMaterial({color:0x242b2e,metalness:.25,roughness:.68});
-const fenderMat=new THREE.MeshStandardMaterial({color:0x9d3027,metalness:.12,roughness:.62});
-const alloyMat=new THREE.MeshStandardMaterial({color:0xaeb7b8,metalness:.78,roughness:.28});
-const shockMat=new THREE.MeshStandardMaterial({color:0xd8dfe0,metalness:.82,roughness:.22});
-const springMat=new THREE.MeshStandardMaterial({color:0xd18b35,metalness:.5,roughness:.38});
-const tireMat=new THREE.MeshStandardMaterial({color:0x15191a,roughness:.98});
-const rimMat=new THREE.MeshStandardMaterial({color:0x8f999d,metalness:.82,roughness:.3});
-const glassMat=new THREE.MeshStandardMaterial({color:0x1a3039,metalness:.35,roughness:.2,transparent:true,opacity:.82});
-const trimMat=new THREE.MeshStandardMaterial({color:0x111719,metalness:.34,roughness:.62});
-const lampMat=new THREE.MeshStandardMaterial({color:0xe4edf0,emissive:0xa3c5d4,emissiveIntensity:.72,metalness:.12,roughness:.2});
-const redLampMat=new THREE.MeshStandardMaterial({color:0x9f2019,emissive:0x67110d,emissiveIntensity:.55,roughness:.3});
+
 
 // Low central chassis, belly pan and long front/rear overhang structure.
 const chassis=addBox(bodywork,frameMat,[1.68,.30,2.72],[0,-.17,.02]);

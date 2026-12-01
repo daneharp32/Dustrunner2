@@ -458,6 +458,8 @@ const alloyMat=new THREE.MeshStandardMaterial({color:0xaeb7b8,metalness:.78,roug
 const shockMat=new THREE.MeshStandardMaterial({color:0xd8dfe0,metalness:.82,roughness:.22});
 const springMat=new THREE.MeshStandardMaterial({color:0xd18b35,metalness:.5,roughness:.38});
 const tireMat=new THREE.MeshStandardMaterial({color:0x15191a,roughness:.98});
+const tireTreadMat=new THREE.MeshStandardMaterial({color:0x252a2a,roughness:1});
+const treadBlockGeometry=new THREE.BoxGeometry(.285,.105,.115);
 const rimMat=new THREE.MeshStandardMaterial({color:0x8f999d,metalness:.82,roughness:.3});
 const glassMat=new THREE.MeshStandardMaterial({color:0x1a3039,metalness:.35,roughness:.2,transparent:true,opacity:.82});
 const trimMat=new THREE.MeshStandardMaterial({color:0x111719,metalness:.34,roughness:.62});
@@ -535,14 +537,18 @@ function addWheel(parent) {
   const tire=new THREE.Mesh(new THREE.TorusGeometry(.345,.125,12,36),tireMat);
   tire.rotation.y=Math.PI/2;
   tire.castShadow=true; tire.receiveShadow=true; node.add(tire);
-  const treadMat=new THREE.MeshStandardMaterial({color:0x252a2a,roughness:1});
+  const treadBlocks=new THREE.InstancedMesh(treadBlockGeometry,tireTreadMat,30);
+  const treadTransform=new THREE.Object3D();
   for(let i=0;i<30;i++) {
     const a=i*Math.PI*2/30;
-    const lug=new THREE.Mesh(new THREE.BoxGeometry(.285,.105,.115),treadMat);
-    lug.position.set(0,Math.cos(a)*.454,Math.sin(a)*.454);
-    lug.rotation.x=-a;
-    lug.castShadow=true; node.add(lug);
+    treadTransform.position.set(0,Math.cos(a)*.454,Math.sin(a)*.454);
+    treadTransform.rotation.set(-a,0,0);
+    treadTransform.updateMatrix();
+    treadBlocks.setMatrixAt(i,treadTransform.matrix);
   }
+  treadBlocks.instanceMatrix.needsUpdate=true;
+  treadBlocks.castShadow=true; treadBlocks.receiveShadow=true;
+  node.add(treadBlocks);
 
   // Deep dish race wheel, beadlock ring, spokes and exposed hardware.
   const rim=new THREE.Mesh(new THREE.CylinderGeometry(.245,.245,.30,32),rimMat);

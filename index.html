@@ -100,7 +100,7 @@ camera.position.set(0, 5*WORLD_SCALE, 12*WORLD_SCALE);
 
 // Render at a restrained internal resolution on high-DPI devices. This
 // reduces fill-rate and antialiasing cost substantially on Chromebook GPUs.
-const MAX_RENDER_PIXEL_RATIO=1.0;
+const MAX_RENDER_PIXEL_RATIO=0.9;
 const renderPixelRatio=()=>Math.min(window.devicePixelRatio||1,MAX_RENDER_PIXEL_RATIO);
 const renderer = new THREE.WebGLRenderer({ antialias:false, powerPreference:"high-performance" });
 renderer.setPixelRatio(renderPixelRatio());
@@ -124,7 +124,7 @@ sun.shadow.camera.bottom = -243;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
-const DUST_COUNT=180;
+const DUST_COUNT=120;
 const dustPositions=new Float32Array(DUST_COUNT*3);
 const dustVelocities=new Float32Array(DUST_COUNT*3);
 const dustAges=new Float32Array(DUST_COUNT);
@@ -280,13 +280,14 @@ function terrainHeight(x,z) {
      z<TERRAIN_CACHE_Z_MIN||z>TERRAIN_CACHE_Z_MAX) return terrainHeightRaw(x,z);
   return terrainGridSample(terrainHeights,1,x,z);
 }
+const terrainNormalScratch=new THREE.Vector3();
 function terrainNormal(x,z) {
   if(x<TERRAIN_CACHE_X_MIN||x>TERRAIN_CACHE_X_MAX||
      z<TERRAIN_CACHE_Z_MIN||z>TERRAIN_CACHE_Z_MAX) {
     const e=.28;
     const dx=(terrainHeightRaw(x+e,z)-terrainHeightRaw(x-e,z))/(2*e);
     const dz=(terrainHeightRaw(x,z+e)-terrainHeightRaw(x,z-e))/(2*e);
-    return new THREE.Vector3(-dx,1,-dz).normalize();
+    return terrainNormalScratch.set(-dx,1,-dz).normalize();
   }
   const gx=clamp((x-TERRAIN_CACHE_X_MIN)/TERRAIN_CACHE_STEP,0,TERRAIN_CACHE_X_COUNT-1.001);
   const gz=clamp((z-TERRAIN_CACHE_Z_MIN)/TERRAIN_CACHE_STEP,0,TERRAIN_CACHE_Z_COUNT-1.001);
@@ -303,7 +304,7 @@ function terrainNormal(x,z) {
   const nx=nx0+(nx1-nx0)*tz;
   const ny=ny0+(ny1-ny0)*tz;
   const nz=nz0+(nz1-nz0)*tz;
-  return new THREE.Vector3(nx,ny,nz).normalize();
+  return terrainNormalScratch.set(nx,ny,nz).normalize();
 }
 
 function makeDirtTexture() {
@@ -333,7 +334,7 @@ groundBase.receiveShadow=true;
 scene.add(groundBase);
 
 function buildTrack() {
-  const nx=48, nz=400;
+  const nx=40, nz=320;
   const xMin=-13.2, xMax=13.2, zMax=42, zMin=-232;
   const positions=[], uvs=[], indices=[];
   for(let j=0;j<=nz;j++) {
@@ -522,12 +523,21 @@ const tempV3=new THREE.Vector3();
 function localToWorld(local) {
   return local.clone().applyQuaternion(car.q).add(car.p);
 }
+// Shared scratch vectors avoid short-lived allocations in the hot
+// physics path (wheel contact and chassis collision checks).
+const pointVelocityScratch=new THREE.Vector3();
+const pointOffsetScratch=new THREE.Vector3();
+const forceOffsetScratch=new THREE.Vector3();
 function pointVelocity(point) {
-  return car.v.clone().add(car.w.clone().cross(point.clone().sub(car.p)));
+  pointVelocityScratch.copy(car.v);
+  pointOffsetScratch.subVectors(point,car.p);
+  pointVelocityScratch.add(pointOffsetScratch.cross(car.w));
+  return pointVelocityScratch;
 }
 function addForceAt(force,point) {
   forceTotal.add(force);
-  torqueTotal.add(point.clone().sub(car.p).cross(force));
+  forceOffsetScratch.subVectors(point,car.p);
+  torqueTotal.add(forceOffsetScratch.cross(force));
 }
 function rotateLocal(v) { return v.clone().applyQuaternion(car.q); }
 
@@ -607,11 +617,13 @@ function addTube(parent,material,radius) {
   const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,1,10),material);
   mesh.castShadow=true; parent.add(mesh); return mesh;
 }
+const beamDirectionScratch=new THREE.Vector3();
 function setBeam(mesh,a,b) {
-  const direction=b.clone().sub(a);
+  const direction=beamDirectionScratch.subVectors(b,a);
   const length=Math.max(.001,direction.length());
   mesh.position.copy(a).add(b).multiplyScalar(.5);
-  mesh.quaternion.setFromUnitVectors(upLocal,direction.normalize());
+  direction.multiplyScalar(1/length);
+  mesh.quaternion.setFromUnitVectors(upLocal,direction);
   mesh.scale.set(1,length,1);
 }
 function addWheel(parent) {
@@ -1239,7 +1251,9 @@ function resetVehicle() {
   car.rearSpringForces=[0,0];
   car.rearNormalLoads=[0,0];
   car.wheelSpin=[0,0,0,0];
+  capturePreviousRenderState();
   camYaw=0; camPitch=.38; camDistance=8.8;
+  cameraFollowYaw=0;
   centerMessage("READY TO TEST","WASHBOARD SECTION FIRST");
 }
 
@@ -1250,7 +1264,7 @@ function centerMessage(title,subtitle) {
   lastBumpMessage=performance.now();
 }
 
-const fixedDt=1/90;
+const fixedDt=1/80;
 let accumulator=0;
 
 // Reuse static simulation descriptors instead of rebuilding arrays and
@@ -1276,6 +1290,47 @@ function makeTireState(side) {
 }
 const frontTireStates=[makeTireState(-1),makeTireState(1)];
 const rearTireStates=[makeTireState(-1),makeTireState(1)];
+const previousRenderState={
+  position:car.p.clone(),
+  quaternion:car.q.clone(),
+  frontLengths:new Float32Array(2),
+  rearHeave:car.rearHeave,
+  rearRoll:car.rearRoll,
+  wheelSpin:new Float32Array(4)
+};
+const renderState={
+  position:new THREE.Vector3(),
+  quaternion:new THREE.Quaternion(),
+  frontLengths:[.52,.52],
+  rearHeave:.52,
+  rearRoll:0,
+  wheelSpin:[0,0,0,0]
+};
+function capturePreviousRenderState() {
+  previousRenderState.position.copy(car.p);
+  previousRenderState.quaternion.copy(car.q);
+  previousRenderState.frontLengths[0]=car.frontLengths[0];
+  previousRenderState.frontLengths[1]=car.frontLengths[1];
+  previousRenderState.rearHeave=car.rearHeave;
+  previousRenderState.rearRoll=car.rearRoll;
+  for(let i=0;i<4;i++) previousRenderState.wheelSpin[i]=car.wheelSpin[i];
+}
+function interpolateRenderState(alpha) {
+  renderState.position.copy(previousRenderState.position).lerp(car.p,alpha);
+  renderState.quaternion.copy(previousRenderState.quaternion).slerp(car.q,alpha);
+  for(let i=0;i<2;i++) {
+    renderState.frontLengths[i]=previousRenderState.frontLengths[i]+(car.frontLengths[i]-previousRenderState.frontLengths[i])*alpha;
+  }
+  renderState.rearHeave=previousRenderState.rearHeave+(car.rearHeave-previousRenderState.rearHeave)*alpha;
+  renderState.rearRoll=previousRenderState.rearRoll+(car.rearRoll-previousRenderState.rearRoll)*alpha;
+  for(let i=0;i<4;i++) {
+    let delta=car.wheelSpin[i]-previousRenderState.wheelSpin[i];
+    // Keep spin interpolation on the shortest equivalent revolution.
+    if(delta>Math.PI) delta-=Math.PI*2;
+    else if(delta< -Math.PI) delta+=Math.PI*2;
+    renderState.wheelSpin[i]=previousRenderState.wheelSpin[i]+delta*alpha;
+  }
+}
 
 // Ackermann steering gives the inside front wheel a slightly larger angle
 // than the outside wheel, reducing scrub and making cornering more natural.
@@ -1312,7 +1367,7 @@ function simulate(dt) {
   for(let i=0;i<2;i++) {
     const side=i===0?-1:1;
     const anchor=localToWorld(frontAnchors[i]);
-    const length=car.frontLengths[i];
+    const length=renderState.frontLengths[i];
     const hub=anchor.clone().add(down.clone().multiplyScalar(length));
     const ground=terrainHeight(hub.x,hub.z);
     const normal=terrainNormal(hub.x,hub.z);
@@ -1595,8 +1650,8 @@ function simulate(dt) {
 }
 
 function updateVehicleVisuals() {
-  vehicleRoot.position.copy(car.p);
-  vehicleRoot.quaternion.copy(car.q);
+  vehicleRoot.position.copy(renderState.position);
+  vehicleRoot.quaternion.copy(renderState.quaternion);
 
   for(let i=0;i<2;i++) {
     const side=i===0?-1:1;
@@ -1609,7 +1664,7 @@ function updateVehicleVisuals() {
     const steerMax=THREE.MathUtils.lerp(.40,.25,smoothstep(0,36,speed));
     const wheelSteer=ackermannSteer(steerInput*steerMax,side);
     const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-wheelSteer);
-    const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[i]);
+    const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),renderState.wheelSpin[i]);
     wheel.quaternion.copy(steerQ).multiply(spinQ);
     const top= new THREE.Vector3(side*.50,.10,-.98);
     const lowerHub=hub.clone().add(new THREE.Vector3(-side*.12,.10,0));
@@ -1637,17 +1692,17 @@ function updateVehicleVisuals() {
     shock.group.scale.set(1,Math.max(.36,dir.length()),1);
   }
 
-  const rearCenterLocal=new THREE.Vector3(0,-.22-car.rearHeave,1.08);
+  const rearCenterLocal=new THREE.Vector3(0,-.22-renderState.rearHeave,1.08);
   // The axle beam is positioned separately to keep one continuous solid housing.
-  const axleLeft=new THREE.Vector3(-trackHalf*Math.cos(car.rearRoll),-trackHalf*Math.sin(car.rearRoll),0);
-  const axleRight=new THREE.Vector3(trackHalf*Math.cos(car.rearRoll),trackHalf*Math.sin(car.rearRoll),0);
+  const axleLeft=new THREE.Vector3(-trackHalf*Math.cos(renderState.rearRoll),-trackHalf*Math.sin(renderState.rearRoll),0);
+  const axleRight=new THREE.Vector3(trackHalf*Math.cos(renderState.rearRoll),trackHalf*Math.sin(renderState.rearRoll),0);
   const leftHub=rearCenterLocal.clone().add(axleLeft);
   const rightHub=rearCenterLocal.clone().add(axleRight);
   wheelNodes[2].position.copy(leftHub);
   wheelNodes[3].position.copy(rightHub);
-  const rearRollQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),car.rearRoll);
-  const rearSpinL=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[2]);
-  const rearSpinR=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[3]);
+  const rearRollQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),renderState.rearRoll);
+  const rearSpinL=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),renderState.wheelSpin[2]);
+  const rearSpinR=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),renderState.wheelSpin[3]);
   wheelNodes[2].quaternion.copy(rearRollQ).multiply(rearSpinL);
   wheelNodes[3].quaternion.copy(rearRollQ).multiply(rearSpinR);
   setBeam(axleBeam,leftHub,rightHub);
@@ -1726,20 +1781,23 @@ const cameraDesired=new THREE.Vector3();
 const cameraOffset=new THREE.Vector3();
 const cameraLookOffset=new THREE.Vector3(0,.78,0);
 const cameraRightAxis=new THREE.Vector3(1,0,0);
-const cameraYawQuaternion=new THREE.Quaternion();
+let cameraFollowYaw=0;
 function updateCamera(dt) {
-  cameraTarget.copy(car.p).add(cameraLookOffset).multiplyScalar(WORLD_SCALE);
+  cameraTarget.copy(renderState.position).add(cameraLookOffset).multiplyScalar(WORLD_SCALE);
   cameraOffset.set(0,0,camDistance);
-  // Mouse drag controls orbit pitch/yaw; the camera also follows vehicle heading.
+  // Smooth the vehicle heading independently from the camera's user orbit
+  // offset. This prevents rapid yaw changes from swinging the chase camera.
+  const q=renderState.quaternion;
+  const heading=Math.atan2(
+    2*(q.w*q.y+q.x*q.z),
+    1-2*(q.y*q.y+q.z*q.z)
+  );
+  const yawDelta=Math.atan2(Math.sin(heading-cameraFollowYaw),Math.cos(heading-cameraFollowYaw));
+  cameraFollowYaw+=yawDelta*(1-Math.exp(-dt*4.0));
   cameraOffset.applyAxisAngle(cameraRightAxis,-camPitch);
-  cameraOffset.applyAxisAngle(worldUp,camYaw);
-  cameraYawQuaternion.setFromAxisAngle(worldUp,Math.atan2(
-    2*(car.q.w*car.q.y+car.q.x*car.q.z),
-    1-2*(car.q.y*car.q.y+car.q.z*car.q.z)
-  ));
-  cameraOffset.applyQuaternion(cameraYawQuaternion);
-  cameraDesired.copy(car.p).multiplyScalar(WORLD_SCALE).add(cameraOffset);
-  const blend=1-Math.exp(-dt*4.5);
+  cameraOffset.applyAxisAngle(worldUp,camYaw+cameraFollowYaw);
+  cameraDesired.copy(renderState.position).multiplyScalar(WORLD_SCALE).add(cameraOffset);
+  const blend=1-Math.exp(-dt*5.2);
   camera.position.lerp(cameraDesired,blend);
   camera.lookAt(cameraTarget);
 }
@@ -1756,10 +1814,13 @@ function animate(now) {
   updateControls();
   let steps=0;
   while(accumulator>=fixedDt && steps<8) {
+    capturePreviousRenderState();
     simulate(fixedDt);
     accumulator-=fixedDt;
     steps++;
   }
+  const renderAlpha=clamp(accumulator/fixedDt,0,1);
+  interpolateRenderState(renderAlpha);
   updateVehicleVisuals();
   updateCamera(Math.max(realDt,.001));
   hudAccumulator+=realDt;

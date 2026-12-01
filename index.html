@@ -461,7 +461,7 @@ const tireMat=new THREE.MeshStandardMaterial({color:0x15191a,roughness:.98});
 const tireTreadMat=new THREE.MeshStandardMaterial({color:0x252a2a,roughness:1});
 const treadBlockGeometry=new THREE.BoxGeometry(.31,.10,.13);
 const rimMat=new THREE.MeshStandardMaterial({color:0x8f999d,metalness:.82,roughness:.3});
-const glassMat=new THREE.MeshStandardMaterial({color:0x1a3039,metalness:.35,roughness:.2,transparent:true,opacity:.82});
+const glassMat=new THREE.MeshStandardMaterial({color:0x1a3039,metalness:.28,roughness:.24,transparent:true,opacity:.76,side:THREE.DoubleSide,depthWrite:false});
 const trimMat=new THREE.MeshStandardMaterial({color:0x111719,metalness:.34,roughness:.62});
 const lampMat=new THREE.MeshStandardMaterial({color:0xe4edf0,emissive:0xa3c5d4,emissiveIntensity:.72,metalness:.12,roughness:.2});
 const redLampMat=new THREE.MeshStandardMaterial({color:0x9f2019,emissive:0x67110d,emissiveIntensity:.55,roughness:.3});
@@ -873,23 +873,90 @@ for(const side of [-1,1]) {
   ],.012,bodyAccent,32);
 }
 
-// Front nose, inset grille and compact tubular bumper. All pieces tuck into
-// the leading edge of the hood instead of projecting as a broad black slab.
-addBox(bodywork,trimMat,[.88,.18,.045],[0,.12,-2.155]);
+// Recessed front grille with a stepped surround and fine horizontal slats.
+addBox(bodywork,bodyDark,[.76,.205,.075],[0,.155,-2.145]);
+addBox(bodywork,trimMat,[.66,.155,.025],[0,.155,-2.196]);
 for(let i=0;i<6;i++) {
-  addBox(bodywork,alloyMat,[.72,.012,.012],[0,.055+i*.025,-2.181]);
+  addBox(bodywork,alloyMat,[.59,.010,.010],[0,.092+i*.025,-2.214]);
 }
+for(const x of [-.25,0,.25]) {
+  addBox(bodywork,frameMat,[.012,.135,.012],[x,.155,-2.215]);
+}
+
+// Layered trophy-truck headlamps: molded dark buckets, beveled-looking
+// outer bezels, clear lenses, polished reflector rings and twin projectors.
+const headlampLensMat=new THREE.MeshPhysicalMaterial({
+  color:0xdce8ed,metalness:.08,roughness:.12,transparent:true,opacity:.72,
+  transmission:.18,side:THREE.DoubleSide
+});
+const projectorMat=new THREE.MeshStandardMaterial({
+  color:0xf4fbff,emissive:0xb9dff2,emissiveIntensity:1.25,
+  metalness:.18,roughness:.16
+});
+const reflectorMat=new THREE.MeshStandardMaterial({
+  color:0xb7c2c5,metalness:.86,roughness:.20
+});
+const markerMat=new THREE.MeshStandardMaterial({
+  color:0xe8a24a,emissive:0x8b4512,emissiveIntensity:.75,
+  metalness:.16,roughness:.28
+});
 for(const side of [-1,1]) {
-  addBox(bodywork,bodyDark,[.31,.16,.065],[side*.60,.22,-2.15]);
-  addBox(bodywork,lampMat,[.22,.105,.032],[side*.60,.23,-2.188]);
+  const lampX=side*.50;
+  // The black bucket sits behind the lens, recessed into the nose corners.
+  addBox(bodywork,trimMat,[.385,.178,.075],[lampX,.215,-2.155]);
+  addBox(bodywork,bodyDark,[.365,.158,.025],[lampX,.215,-2.200]);
+  addBox(bodywork,headlampLensMat,[.342,.137,.014],[lampX,.215,-2.220]);
+
+  for(const dx of [-.078,.078]) {
+    const ring=new THREE.Mesh(
+      new THREE.TorusGeometry(.045,.008,8,28),
+      reflectorMat
+    );
+    ring.rotation.y=Math.PI;
+    ring.position.set(lampX+dx,.215,-2.232);
+    bodywork.add(ring);
+    const projector=new THREE.Mesh(
+      new THREE.SphereGeometry(.032,16,12),
+      projectorMat
+    );
+    projector.scale.set(1,.92,.48);
+    projector.position.set(lampX+dx,.215,-2.234);
+    bodywork.add(projector);
+    const pupil=new THREE.Mesh(
+      new THREE.SphereGeometry(.012,12,8),
+      lampMat
+    );
+    pupil.scale.set(1,.9,.42);
+    pupil.position.set(lampX+dx,.215,-2.248);
+    bodywork.add(pupil);
+  }
+
+  // Amber side marker and a short trim brow make the lamps read as
+  // integrated housings rather than floating white rectangles.
+  addBox(bodywork,markerMat,[.028,.075,.012],[lampX+side*.155,.215,-2.231]);
+  addTubeCurve(bodywork,[
+    [lampX-.18,.305,-2.185],
+    [lampX,.322,-2.19],
+    [lampX+.18,.305,-2.185]
+  ],.012,bodyAccent,16);
+
   addTubeBetween(bodywork,frameMat,.048,
     new THREE.Vector3(side*.94,-.13,-2.13),
     new THREE.Vector3(side*.79,.015,-2.19));
 }
+
+// Wider tubular bumper with small corner returns protects the nose below
+// the lamps while leaving the grille and skid area visible.
 addTubeCurve(bodywork,[
-  [-.94,-.13,-2.18],[-.68,-.18,-2.205],[0,-.19,-2.22],
-  [.68,-.18,-2.205],[.94,-.13,-2.18]
-],.058,frameMat,40);
+  [-.94,-.13,-2.18],[-.82,-.17,-2.205],[-.62,-.19,-2.225],
+  [0,-.20,-2.235],
+  [.62,-.19,-2.225],[.82,-.17,-2.205],[.94,-.13,-2.18]
+],.058,frameMat,48);
+for(const side of [-1,1]) {
+  addTubeBetween(bodywork,alloyMat,.024,
+    new THREE.Vector3(side*.72,-.22,-2.205),
+    new THREE.Vector3(side*.72,-.30,-2.12));
+}
 addBox(bodywork,alloyMat,[1.30,.075,.32],[0,-.31,-1.73]);
 
 // Cab lower cowl and sloped greenhouse. The cab is shorter and lower,
@@ -977,14 +1044,11 @@ addTubeBetween(bodywork,frameMat,.045,
 addTubeBetween(bodywork,frameMat,.040,
   new THREE.Vector3(-.78,.62,1.87),new THREE.Vector3(.78,.62,1.87));
 
-// Spare is laid flat in the bed; its bottom now sits on the bed floor.
-const spareTire=new THREE.Mesh(new THREE.TorusGeometry(.30,.105,12,36),tireMat);
-spareTire.rotation.x=Math.PI/2;
-spareTire.position.set(0,.235,1.30);
-bodywork.add(spareTire);
-const spareRim=new THREE.Mesh(new THREE.CylinderGeometry(.19,.19,.13,24),rimMat);
-spareRim.position.set(0,.255,1.30);
-bodywork.add(spareRim);
+// Full-size spare uses the exact same tire, tread blocks, beadlock,
+ // spokes and hub assembly as the four running wheels; laid flat in the bed.
+const spareWheel=addWheel(bodywork);
+spareWheel.rotation.z=Math.PI/2;
+spareWheel.position.set(0,.285,1.30);
 
 // Small rear bumper and taillights stay within the body envelope.
 addTubeCurve(bodywork,[

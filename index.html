@@ -344,16 +344,16 @@ const rearTopMounts=[
 ];
 const wheelRadius=.46;
 const frontRest=.62;
-const frontK=14500;
-const frontC=1550;
+const frontK=11500;
+const frontC=1600;
 const frontUnsprungMass=46;
 const rearFreeLength=.65;
-const rearK=14000;
-const rearC=1500;
+const rearK=11200;
+const rearC=1650;
 const rearAxleMass=118;
 const rearRollInertia=235;
-const tireK=185000;
-const tireC=5200;
+const tireK=145000;
+const tireC=4200;
 const trackHalf=1.18;
 
 const forceTotal=new THREE.Vector3();
@@ -553,9 +553,11 @@ function simulate(dt) {
     if(penetration>0 && !chassisIsInverted) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,32000);
 
     let springForce=(frontK*(frontRest-length)-frontC*car.frontLengthV[i])*suspensionAuthority;
-    if(length<.22) springForce+=Math.min(16000,(.22-length)*80000);
-    if(length>.98) springForce-=Math.min(7000,(length-.98)*50000);
-    springForce=clamp(springForce,-2200,21000);
+    // Longer stroke with progressive bump stops: small and medium bumps use
+    // the spring travel first, while the stops engage only near full compression.
+    if(length<.17) springForce+=Math.min(15000,(.17-length)*52000);
+    if(length>1.05) springForce-=Math.min(6500,(length-1.05)*36000);
+    springForce=clamp(springForce,-2000,18500);
     addForceAt(up.clone().multiplyScalar(springForce),anchor);
 
     // Positive length velocity means the wheel is moving down relative to the chassis.
@@ -566,12 +568,12 @@ function simulate(dt) {
     } else {
       car.frontLengthV[i]=0;
     }
-    if(car.frontLengths[i]<.22) {
-      car.frontLengths[i]=.22;
+    if(car.frontLengths[i]<.17) {
+      car.frontLengths[i]=.17;
       car.frontLengthV[i]=Math.max(0,car.frontLengthV[i]);
     }
-    if(car.frontLengths[i]>.98) {
-      car.frontLengths[i]=.98;
+    if(car.frontLengths[i]>1.05) {
+      car.frontLengths[i]=1.05;
       car.frontLengthV[i]=Math.min(0,car.frontLengthV[i]);
     }
     car.frontForces[i]=springForce;
@@ -623,8 +625,8 @@ function simulate(dt) {
   } else {
     car.rearHeaveV=0;
   }
-  if(car.rearHeave<.24) { car.rearHeave=.24; car.rearHeaveV=Math.max(0,car.rearHeaveV); }
-  if(car.rearHeave>.98) { car.rearHeave=.98; car.rearHeaveV=Math.min(0,car.rearHeaveV); }
+  if(car.rearHeave<.20) { car.rearHeave=.20; car.rearHeaveV=Math.max(0,car.rearHeaveV); }
+  if(car.rearHeave>1.05) { car.rearHeave=1.05; car.rearHeaveV=Math.min(0,car.rearHeaveV); }
 
   rearRollMoment-=car.rearRoll*18000+car.rearRollV*2500;
   car.rearRollV+=rearRollMoment/rearRollInertia*dt;
@@ -648,7 +650,9 @@ function simulate(dt) {
     const velocity=pointVelocity(point);
     const longSpeed=velocity.dot(forward);
     const lateralSpeed=velocity.dot(right);
-    const grip=Math.max(0,s.load)*1.18;
+    // Keep the front tires relatively planted for steering. The rear tires
+    // release progressively sooner, allowing a controllable power slide.
+    const grip=Math.max(0,s.load)*(item.isRear?1.08:1.18);
     let longForce=0;
     let lateralForce=0;
 
@@ -659,7 +663,7 @@ function simulate(dt) {
         } else if(brakeInput && longSpeed<-.85) {
           longForce=Math.min(7600,Math.abs(longSpeed)*1600);
         } else {
-          longForce=throttleInput*3600;
+          longForce=throttleInput*4800;
         }
       } else if(handbrake) {
         longForce=-Math.sign(longSpeed)*Math.min(7200,Math.abs(longSpeed)*2200);
@@ -671,7 +675,8 @@ function simulate(dt) {
       else if(handbrake) longForce=-Math.sign(longSpeed)*Math.min(900,Math.abs(longSpeed)*700);
       else longForce=-longSpeed*38;
     }
-    lateralForce=-lateralSpeed*(item.isRear?2450:2850);
+    const lateralStiffness=item.isRear?1450:2350;
+    lateralForce=-lateralSpeed*lateralStiffness;
 
     const magnitude=Math.hypot(longForce,lateralForce);
     if(magnitude>grip && magnitude>0) {
@@ -684,8 +689,9 @@ function simulate(dt) {
     car.wheelSpin[item.index]+=longSpeed/wheelRadius*dt;
   }
 
-  // Aerodynamic drag and mild angular damping.
-  forceTotal.add(car.v.clone().multiplyScalar(-.34*speed));
+  // Aerodynamic drag and mild angular damping. Slightly lower drag lets the
+  // added engine power translate into a higher straight-line top speed.
+  forceTotal.add(car.v.clone().multiplyScalar(-.29*speed));
   torqueTotal.add(car.w.clone().multiplyScalar(-78));
 
   // Chassis underside collision / bump-stop protection.
@@ -820,7 +826,7 @@ function updateHud() {
   $("speed").textContent=Math.round(mph);
   $("speedUnit").textContent="MPH · "+(car.grounded?"GROUNDED":"AIRBORNE");
   const inch=39.3701*WORLD_SCALE;
-  const maxTravel=frontRest-.22;
+  const maxTravel=frontRest-.17;
   const bars=[["flBar","flVal",car.frontLengths[0]],["frBar","frVal",car.frontLengths[1]]];
   for(const [bar,val,len] of bars) {
     const compression=clamp((frontRest-len)/maxTravel,0,1);
@@ -829,7 +835,7 @@ function updateHud() {
   }
   const leftComp=rearFreeLength-car.rearSpringLengths[0];
   const rightComp=rearFreeLength-car.rearSpringLengths[1];
-  const avg=clamp((leftComp+rightComp)*.5/.30,0,1);
+  const avg=clamp((leftComp+rightComp)*.5/.38,0,1);
   $("rearTravelFill").style.width=(avg*100).toFixed(0)+"%";
   $("rlVal").textContent="L "+(leftComp*inch).toFixed(1)+'"';
   $("rrVal").textContent="R "+(rightComp*inch).toFixed(1)+'"';

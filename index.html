@@ -98,11 +98,15 @@ scene.fog = new THREE.Fog(0x9eb4c0, 95*WORLD_SCALE, 300*WORLD_SCALE);
 const camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.1, 900);
 camera.position.set(0, 5*WORLD_SCALE, 12*WORLD_SCALE);
 
-const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:"high-performance" });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+// Render at a restrained internal resolution on high-DPI devices. This
+// reduces fill-rate and antialiasing cost substantially on Chromebook GPUs.
+const MAX_RENDER_PIXEL_RATIO=1.25;
+const renderPixelRatio=()=>Math.min(window.devicePixelRatio||1,MAX_RENDER_PIXEL_RATIO);
+const renderer = new THREE.WebGLRenderer({ antialias:false, powerPreference:"high-performance" });
+renderer.setPixelRatio(renderPixelRatio());
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
@@ -112,7 +116,7 @@ scene.add(new THREE.HemisphereLight(0xdce9f0, 0x62513d, 1.5));
 const sun = new THREE.DirectionalLight(0xffe5bd, 2.4);
 sun.position.set(-55, 95, 45);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -135;
 sun.shadow.camera.right = 135;
 sun.shadow.camera.top = 135;
@@ -120,7 +124,7 @@ sun.shadow.camera.bottom = -243;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
-const DUST_COUNT=420;
+const DUST_COUNT=300;
 const dustPositions=new Float32Array(DUST_COUNT*3);
 const dustVelocities=new Float32Array(DUST_COUNT*3);
 const dustAges=new Float32Array(DUST_COUNT);
@@ -279,7 +283,7 @@ groundBase.receiveShadow=true;
 scene.add(groundBase);
 
 function buildTrack() {
-  const nx=64, nz=600;
+  const nx=56, nz=480;
   const xMin=-13.2, xMax=13.2, zMax=42, zMin=-232;
   const positions=[], uvs=[], indices=[];
   for(let j=0;j<=nz;j++) {
@@ -327,19 +331,28 @@ const centerLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(centerP
 centerLine.computeLineDistances();
 scene.add(centerLine);
 
-// Low rocky berms give the test lane a visible boundary without blocking the vehicle.
+// Low rocky berms are batched into one instanced draw call. They are
+// decorative trackside objects, so they do not cast expensive dynamic shadows.
 const rockMat=new THREE.MeshStandardMaterial({color:0x71624e,roughness:1});
-for(let i=0;i<55;i++) {
+const rockCount=55;
+const rockGeometry=new THREE.DodecahedronGeometry(1,0);
+const rockInstances=new THREE.InstancedMesh(rockGeometry,rockMat,rockCount);
+const rockTransform=new THREE.Object3D();
+for(let i=0;i<rockCount;i++) {
   const side=(i%2===0)?-1:1;
   const z=30-i*4.6;
   const x=side*(16+Math.random()*9);
-  const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.8+Math.random()*1.5,0),rockMat);
-  rock.position.set(x,-.15+Math.random()*.3,z);
-  rock.rotation.set(Math.random(),Math.random(),Math.random());
-  rock.scale.set(1.2,.65,.9);
-  rock.castShadow=true; rock.receiveShadow=true;
-  scene.add(rock);
+  const size=.8+Math.random()*1.5;
+  rockTransform.position.set(x,-.15+Math.random()*.3,z);
+  rockTransform.rotation.set(Math.random(),Math.random(),Math.random());
+  rockTransform.scale.set(size*1.2,size*.65,size*.9);
+  rockTransform.updateMatrix();
+  rockInstances.setMatrixAt(i,rockTransform.matrix);
 }
+rockInstances.instanceMatrix.needsUpdate=true;
+rockInstances.castShadow=false;
+rockInstances.receiveShadow=false;
+scene.add(rockInstances);
 
 function makeSign(title,subtitle,x,z,color) {
   const canvas=document.createElement("canvas");
@@ -365,21 +378,43 @@ makeSign("WASHBOARD","OFFSET WHOOPS · INDEPENDENT FRONT",8,-42,"#e1c17c");
 makeSign("1.9m JUMP","SHORT TAKE-OFF · 10m GAP",8,-91,"#e59d62");
 makeSign("LANDING ZONE","SMOOTH RISING LANDING FACE",-8,-116,"#9cc6ab");
 
-// Traffic cones along the outer edges.
+// Traffic cones are three instanced batches instead of 108 individual
+// meshes, retaining the same shapes and spacing with far fewer draw calls.
 const coneMat=new THREE.MeshStandardMaterial({color:0xe46d38,roughness:.8});
 const coneBand=new THREE.MeshStandardMaterial({color:0xf0e5cf,roughness:.7});
-function addCone(x,z) {
-  const y=terrainHeight(x,z);
-  const cone=new THREE.Mesh(new THREE.ConeGeometry(.24,.68,12),coneMat);
-  cone.position.set(x,y+.34,z); cone.castShadow=true; scene.add(cone);
-  const band=new THREE.Mesh(new THREE.CylinderGeometry(.17,.20,.10,12),coneBand);
-  band.position.set(x,y+.35,z); scene.add(band);
-  const base=new THREE.Mesh(new THREE.CylinderGeometry(.30,.30,.08,12),new THREE.MeshStandardMaterial({color:0x353b39,roughness:1}));
-  base.position.set(x,y+.04,z); scene.add(base);
-}
+const coneBaseMat=new THREE.MeshStandardMaterial({color:0x353b39,roughness:1});
+const coneCount=36;
+const coneGeometry=new THREE.ConeGeometry(.24,.68,12);
+const coneBandGeometry=new THREE.CylinderGeometry(.17,.20,.10,12);
+const coneBaseGeometry=new THREE.CylinderGeometry(.30,.30,.08,12);
+const coneInstances=new THREE.InstancedMesh(coneGeometry,coneMat,coneCount);
+const coneBandInstances=new THREE.InstancedMesh(coneBandGeometry,coneBand,coneCount);
+const coneBaseInstances=new THREE.InstancedMesh(coneBaseGeometry,coneBaseMat,coneCount);
+const coneTransform=new THREE.Object3D();
+let coneIndex=0;
 for(let i=0;i<18;i++) {
   const z=20-i*11;
-  addCone(-9.4,z); addCone(9.4,z-.8);
+  for(const [x,coneZ] of [[-9.4,z],[9.4,z-.8]]) {
+    const y=terrainHeight(x,coneZ);
+    coneTransform.position.set(x,y+.34,coneZ);
+    coneTransform.rotation.set(0,0,0);
+    coneTransform.scale.set(1,1,1);
+    coneTransform.updateMatrix();
+    coneInstances.setMatrixAt(coneIndex,coneTransform.matrix);
+    coneTransform.position.set(x,y+.35,coneZ);
+    coneTransform.updateMatrix();
+    coneBandInstances.setMatrixAt(coneIndex,coneTransform.matrix);
+    coneTransform.position.set(x,y+.04,coneZ);
+    coneTransform.updateMatrix();
+    coneBaseInstances.setMatrixAt(coneIndex,coneTransform.matrix);
+    coneIndex++;
+  }
+}
+for(const batch of [coneInstances,coneBandInstances,coneBaseInstances]) {
+  batch.instanceMatrix.needsUpdate=true;
+  batch.castShadow=false;
+  batch.receiveShadow=false;
+  scene.add(batch);
 }
 
 const car = {
@@ -1059,6 +1094,18 @@ for(const side of [-1,1]) {
   addBox(bodywork,redLampMat,[.10,.18,.03],[side*.75,.24,2.04]);
 }
 
+// Skip shadow casting for small optical/glazing/trim details; the large
+// panels, cage, chassis, tires and suspension still provide the truck silhouette.
+bodywork.traverse((object)=>{
+  if(!object.isMesh) return;
+  const material=object.material;
+  if(material===glassMat || material===lampMat || material===trimMat ||
+     material===alloyMat || material===redLampMat ||
+     material?.transparent) {
+    object.castShadow=false;
+  }
+});
+
 // Race number plates are nearly flush with the side, with no protruding
 // rectangular graphics panel.
 const numberCanvas=document.createElement("canvas");
@@ -1155,6 +1202,25 @@ function centerMessage(title,subtitle) {
 
 const fixedDt=1/120;
 let accumulator=0;
+
+// Reuse static simulation descriptors instead of rebuilding arrays and
+// contact-point vectors on every 120 Hz physics step.
+const tireDescriptors=[
+  {stateIndex:0,index:0,isRear:false},
+  {stateIndex:1,index:1,isRear:false},
+  {stateIndex:0,index:2,isRear:true},
+  {stateIndex:1,index:3,isRear:true}
+];
+const chassisContactPoints=[
+  new THREE.Vector3(-.75,-.37,-1.08),new THREE.Vector3(.75,-.37,-1.08),
+  new THREE.Vector3(-.75,-.37,1.08),new THREE.Vector3(.75,-.37,1.08),
+  new THREE.Vector3(-.68,.98,-.62),new THREE.Vector3(.68,.98,-.62),
+  new THREE.Vector3(-.68,.98,.62),new THREE.Vector3(.68,.98,.62),
+  new THREE.Vector3(-.88,.12,-.86),new THREE.Vector3(.88,.12,-.86),
+  new THREE.Vector3(-.88,.68,-.72),new THREE.Vector3(.88,.68,-.72),
+  new THREE.Vector3(-.85,-.06,-1.60),new THREE.Vector3(.85,-.06,-1.60),
+  new THREE.Vector3(-.85,-.08,1.60),new THREE.Vector3(.85,-.08,1.60)
+];
 
 // Ackermann steering gives the inside front wheel a slightly larger angle
 // than the outside wheel, reducing scrub and making cornering more natural.
@@ -1287,14 +1353,10 @@ function simulate(dt) {
   // Loose-gravel tire model. Front tires retain a little more lateral bite
   // than the rear, while both axles build force progressively as slip grows.
   // This gives the truck a readable slide instead of an abrupt grip/no-grip switch.
-  const allTires=[
-    {state:frontTireStates[0],index:0,isRear:false},
-    {state:frontTireStates[1],index:1,isRear:false},
-    {state:rearTireStates[0],index:2,isRear:true},
-    {state:rearTireStates[1],index:3,isRear:true}
-  ];
-  for(const item of allTires) {
-    const s=item.state;
+  for(const item of tireDescriptors) {
+    const s=item.isRear
+      ? rearTireStates[item.stateIndex]
+      : frontTireStates[item.stateIndex];
     const steer=item.isRear?0:ackermannSteer(s.steer,s.side);
     const forward=rotateLocal(new THREE.Vector3(Math.sin(steer),0,-Math.cos(steer))).normalize();
     const right=rotateLocal(new THREE.Vector3(Math.cos(steer),0,Math.sin(steer))).normalize();
@@ -1387,18 +1449,8 @@ function simulate(dt) {
   // Contact samples cover the underside, roof/cage and side rails. When the
   // vehicle rolls over, the actual upper body can now support it instead of
   // allowing hidden underside points to push it through the ground.
-  const chassisPoints=[
-    new THREE.Vector3(-.75,-.37,-1.08),new THREE.Vector3(.75,-.37,-1.08),
-    new THREE.Vector3(-.75,-.37,1.08),new THREE.Vector3(.75,-.37,1.08),
-    new THREE.Vector3(-.68,.98,-.62),new THREE.Vector3(.68,.98,-.62),
-    new THREE.Vector3(-.68,.98,.62),new THREE.Vector3(.68,.98,.62),
-    new THREE.Vector3(-.88,.12,-.86),new THREE.Vector3(.88,.12,-.86),
-    new THREE.Vector3(-.88,.68,-.72),new THREE.Vector3(.88,.68,-.72),
-    new THREE.Vector3(-.85,-.06,-1.60),new THREE.Vector3(.85,-.06,-1.60),
-    new THREE.Vector3(-.85,-.08,1.60),new THREE.Vector3(.85,-.08,1.60)
-  ];
   let hasChassisContact=false;
-  for(const local of chassisPoints) {
+  for(const local of chassisContactPoints) {
     const point=localToWorld(local);
     const ground=terrainHeight(point.x,point.z);
     const penetration=ground+.10-point.y;
@@ -1623,6 +1675,7 @@ function updateCamera(dt) {
 
 let lastTime=performance.now();
 let frameCount=0;
+let hudAccumulator=0;
 function animate(now) {
   requestAnimationFrame(animate);
   const realDt=Math.min(.05,(now-lastTime)/1000);
@@ -1637,7 +1690,11 @@ function animate(now) {
   }
   updateVehicleVisuals();
   updateCamera(Math.max(realDt,.001));
-  updateHud();
+  hudAccumulator+=realDt;
+  if(hudAccumulator>=.05) {
+    updateHud();
+    hudAccumulator%=.05;
+  }
   updateDust(realDt);
 
   if(now-lastBumpMessage>5200) $("centerMsg").classList.remove("show");
@@ -1648,7 +1705,7 @@ window.addEventListener("resize",()=>{
   camera.aspect=window.innerWidth/window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth,window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.8));
+  renderer.setPixelRatio(renderPixelRatio());
 });
 
 centerMessage("READY TO TEST","WASHBOARD SECTION FIRST");

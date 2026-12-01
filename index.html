@@ -761,38 +761,47 @@ addLoftedShell(bodywork,[
 // Each front wheel arch is part of a continuous quarter panel that joins the
 // hood, lower door and rocker. The opening radius is only slightly larger
 // than the tire, eliminating the oversized detached fender look.
+const wheelArchRadius=.565;
+const wheelArchCenterY=-.74;
 const frontQuarter=[
   ["M",-2.18,-.22],["L",-2.18,.10],
   ["Q",-2.12,.20,-1.92,.22],
   ["Q",-1.72,.24,-1.49,.24],
   ["Q",-1.27,.22,-1.08,.23],
   ["Q",-.82,.24,-.58,.22],
-  ["L",-.53,-.30],
-  ["Q",-.55,-.50,-.64,-.55],
-  ["Q",-.69,-.72,-.83,-.72],
-  ["Q",-.96,-.72,-1.00,-.48],
-  ["Q",-1.08,-.17,-1.16,-.48],
-  ["Q",-1.22,-.72,-1.38,-.72],
-  ["Q",-1.53,-.72,-1.59,-.55],
-  ["Q",-1.66,-.47,-1.72,-.30],
-  ["L",-1.81,-.24],
-  ["Q",-2.00,-.18,-2.18,-.22]
+  ["L",-1.08+wheelArchRadius,wheelArchCenterY]
 ];
+for(let i=1;i<=36;i++) {
+  const a=i/36*Math.PI;
+  frontQuarter.push([
+    "L",
+    -1.08+wheelArchRadius*Math.cos(a),
+    wheelArchCenterY+wheelArchRadius*Math.sin(a)
+  ]);
+}
+frontQuarter.push(
+  ["L",-1.72,-.30],["L",-1.81,-.24],
+  ["Q",-2.00,-.18,-2.18,-.22]
+);
+
 const rearQuarter=[
   ["M",.43,-.22],["L",.43,.09],
   ["Q",.49,.20,.70,.24],
   ["Q",1.02,.24,1.34,.23],
   ["Q",1.73,.23,1.96,.14],
-  ["L",2.02,-.24],
-  ["L",1.70,-.29],
-  ["Q",1.66,-.49,1.58,-.55],
-  ["Q",1.52,-.72,1.38,-.72],
-  ["Q",1.24,-.72,1.18,-.48],
-  ["Q",1.08,-.17,.98,-.48],
-  ["Q",.92,-.72,.76,-.72],
-  ["Q",.61,-.72,.55,-.55],
-  ["Q",.47,-.46,.43,-.22]
+  ["L",2.02,-.24],["L",1.70,-.29],
+  ["L",1.08+wheelArchRadius,wheelArchCenterY]
 ];
+for(let i=1;i<=36;i++) {
+  const a=Math.PI-i/36*Math.PI;
+  rearQuarter.push([
+    "L",
+    1.08+wheelArchRadius*Math.cos(a),
+    wheelArchCenterY+wheelArchRadius*Math.sin(a)
+  ]);
+}
+rearQuarter.push(["L",.43,-.22]);
+
 const centerDoor=[
   ["M",-.61,-.25],["L",-.59,.19],
   ["Q",-.55,.31,-.39,.33],
@@ -811,10 +820,13 @@ for(const side of [-1,1]) {
   // Integrated rolled fender lips follow the tire radius closely.
   for(const wheelZ of [-1.08,1.08]) {
     const arc=[];
-    const r=.565, centerY=-.74;
     for(let i=0;i<=36;i++) {
       const a=i/36*Math.PI;
-      arc.push([side*1.045,centerY+r*Math.sin(a),wheelZ+r*Math.cos(a)]);
+      arc.push([
+        side*1.045,
+        wheelArchCenterY+wheelArchRadius*Math.sin(a),
+        wheelZ+wheelArchRadius*Math.cos(a)
+      ]);
     }
     addTubeCurve(bodywork,arc,.026,bodyDark,52);
   }

@@ -588,7 +588,7 @@ let accumulator=0;
 function simulate(dt) {
   // Smooth abrupt keyboard taps into predictable throttle and steering inputs.
   // The short response delay keeps the truck responsive without snapping its tires loose.
-  steerInput += (steerCommand-steerInput)*(1-Math.exp(-dt*14));
+  steerInput += (steerCommand-steerInput)*(1-Math.exp(-dt*10));
   throttleInput += (throttleCommand-throttleInput)*(1-Math.exp(-dt*5.5));
   forceTotal.set(0,-car.mass*9.81,0);
   torqueTotal.set(0,0,0);
@@ -596,7 +596,7 @@ function simulate(dt) {
   const up=rotateLocal(upLocal);
   const down=rotateLocal(downLocal);
   const speed=car.v.length();
-  const steerMax=THREE.MathUtils.lerp(.46,.29,clamp(speed/38,0,1));
+  const steerMax=THREE.MathUtils.lerp(.38,.22,clamp(speed/32,0,1));
   const steerAngle=steerInput*steerMax;
   const uprightness=up.dot(worldUp);
   const suspensionAuthority=smoothstep(-0.12,0.38,uprightness);
@@ -722,7 +722,9 @@ function simulate(dt) {
     const normalLoad=Math.max(0,s.load);
     // Slightly lower rear grip preserves a drift balance, but both axles
     // now have enough bite to keep the truck on line and catch a slide.
-    const surfaceMu=item.isRear?(handbrake?0.60:0.90):1.02;
+    // Packed sand: more consistent traction than loose gravel, with a small
+    // rear bias difference so the truck can still rotate when deliberately provoked.
+    const surfaceMu=item.isRear?(handbrake?0.64:0.96):1.04;
     const grip=normalLoad*surfaceMu;
     let longForce=0;
 
@@ -737,7 +739,9 @@ function simulate(dt) {
       } else if(handbrake) {
         longForce=-Math.sign(longSpeed)*Math.min(7600,Math.abs(longSpeed)*1900);
       } else if(throttleInput!==0) {
-        longForce=throttleInput*4800;
+        // Keep normal throttle demand below the rear axle's full grip budget.
+        // This prevents constant wheelspin from stealing all cornering force.
+        longForce=throttleInput*1650;
       } else {
         longForce=-longSpeed*72;
       }
@@ -746,17 +750,15 @@ function simulate(dt) {
       else longForce=-longSpeed*42;
     }
 
-    // Progressive gravel tire curve: the front builds cornering force sooner
-    // so countersteer can catch the truck, while the rear accepts a little more
-    // slip angle before reaching its peak. Past the peak, force falls only
-    // gently, creating a controllable drift instead of an abrupt spin.
-    const slipAngle=Math.atan2(lateralSpeed,Math.max(2.2,Math.abs(longSpeed)));
-    const peakSlipAngle=item.isRear?0.27:0.20;
+    // Compact-sand tire curve: force builds steadily and predictably through
+    // normal cornering slip, then stays near its peak instead of snapping loose.
+    // The front reaches peak force sooner to give countersteering a reliable bite.
+    const slipAngle=Math.atan2(lateralSpeed,Math.max(3.0,Math.abs(longSpeed)));
+    const peakSlipAngle=item.isRear?0.22:0.17;
     const normalizedSlip=Math.abs(slipAngle)/peakSlipAngle;
-    let lateralResponse=Math.tanh(normalizedSlip*1.05);
-    if(normalizedSlip>1) {
-      lateralResponse*=1-Math.min(0.12,(normalizedSlip-1)*0.06);
-    }
+    const lateralResponse=normalizedSlip<=1
+      ? normalizedSlip
+      : Math.max(0.88,1-(normalizedSlip-1)*0.08);
     let lateralForce=-Math.sign(lateralSpeed)*grip*lateralResponse;
 
     const magnitude=Math.hypot(longForce,lateralForce);
@@ -772,9 +774,9 @@ function simulate(dt) {
 
     // Loose dirt is kicked up when a loaded tire is scrubbing sideways or
     // the driven rear tires are working hard. The dust also makes grip loss readable.
-    const slideAmount=Math.abs(lateralSpeed)+(item.isRear?Math.max(0,throttleInput)*0.9:0);
-    if(normalLoad>250 && speed>3.0 && slideAmount>3.5 &&
-       Math.random()<clamp((slideAmount-3.1)*0.18,0.06,0.55)) {
+    const slideAmount=Math.abs(lateralSpeed)+(item.isRear?Math.max(0,throttleInput)*0.7:0);
+    if(normalLoad>250 && speed>3.5 && slideAmount>4.0 &&
+       Math.random()<clamp((slideAmount-3.6)*0.14,0.04,0.42)) {
       const dustDirection=right.clone().multiplyScalar(-Math.sign(lateralSpeed||1))
         .add(forward.clone().multiplyScalar(-Math.sign(longSpeed)*0.18)).normalize();
       emitDust(point,dustDirection,slideAmount);
@@ -824,6 +826,22 @@ function simulate(dt) {
     torqueTotal.addScaledVector(car.w,-260);
   }
 
+  // Mild directional stability on packed sand: this damps excess yaw and
+  // gently aligns the chassis with its travel direction. It is reduced with
+  // the handbrake so intentional drifts remain possible and countersteer works.
+  if(car.grounded && uprightness>0.55) {
+    const vehicleForward=rotateLocal(new THREE.Vector3(0,0,-1));
+    const vehicleRight=rotateLocal(new THREE.Vector3(1,0,0));
+    const forwardSpeed=car.v.dot(vehicleForward);
+    const lateralVelocity=car.v.dot(vehicleRight);
+    if(forwardSpeed>2.5) {
+      const sideslip=Math.atan2(lateralVelocity,forwardSpeed);
+      const yawRate=car.w.dot(worldUp);
+      const stabilityScale=handbrake?0.32:1;
+      torqueTotal.addScaledVector(worldUp,sideslip*720*stabilityScale-yawRate*460*stabilityScale);
+    }
+  }
+
   const acceleration=forceTotal.clone().multiplyScalar(1/car.mass);
   car.v.addScaledVector(acceleration,dt);
   car.p.addScaledVector(car.v,dt);
@@ -858,7 +876,7 @@ function updateVehicleVisuals() {
     const wheel=wheelNodes[i];
     wheel.position.copy(hub);
     const speed=car.v.length();
-    const steerMax=THREE.MathUtils.lerp(.46,.29,clamp(speed/38,0,1));
+    const steerMax=THREE.MathUtils.lerp(.38,.22,clamp(speed/32,0,1));
     const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-steerInput*steerMax);
     const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[i]);
     wheel.quaternion.copy(steerQ).multiply(spinQ);

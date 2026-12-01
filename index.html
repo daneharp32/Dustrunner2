@@ -89,7 +89,7 @@ import * as THREE from "three";
 
 const $ = (id) => document.getElementById(id);
 const WORLD_SCALE = 1.35;
-const PHYSICS_TIME_SCALE = 0.72;
+const PHYSICS_TIME_SCALE = 1.0;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9eb4c0);
 scene.scale.setScalar(WORLD_SCALE);
@@ -128,7 +128,6 @@ const smoothstep = (a,b,x) => {
 const gauss = (x, center, width) => Math.exp(-Math.pow((x-center)/width,2));
 
 function terrainHeight(x,z) {
-  if (Math.abs(x) > 13.2) return -0.48;
   const d = -z;
   let h = 0;
 
@@ -166,7 +165,11 @@ function terrainHeight(x,z) {
   const runoutEnvelope = smoothstep(178,184,d) * (1-smoothstep(214,222,d));
   const runout = 0.17*Math.sin(d*1.15 + x*0.42) + 0.12*Math.sin(d*0.67 - x*0.65);
   h += runoutEnvelope * runout;
-  return h;
+
+  // Blend the test lane smoothly into the surrounding flat ground.
+  // This avoids a sharp normal discontinuity at the edge of the terrain mesh.
+  const edgeBlend = 1 - smoothstep(11.4,13.2,Math.abs(x));
+  return -0.48 + (h + 0.48) * edgeBlend;
 }
 
 function terrainNormal(x,z) {
@@ -331,8 +334,8 @@ const upLocal=new THREE.Vector3(0,1,0);
 const downLocal=new THREE.Vector3(0,-1,0);
 const worldUp=new THREE.Vector3(0,1,0);
 const frontAnchors=[
-  new THREE.Vector3(-.94,-.22,-1.08),
-  new THREE.Vector3(.94,-.22,-1.08)
+  new THREE.Vector3(-1.08,-.22,-1.08),
+  new THREE.Vector3(1.08,-.22,-1.08)
 ];
 const rearMount=new THREE.Vector3(0,-.22,1.08);
 const rearTopMounts=[
@@ -351,7 +354,7 @@ const rearAxleMass=118;
 const rearRollInertia=235;
 const tireK=185000;
 const tireC=5200;
-const trackHalf=1.03;
+const trackHalf=1.18;
 
 const forceTotal=new THREE.Vector3();
 const torqueTotal=new THREE.Vector3();
@@ -527,8 +530,11 @@ function simulate(dt) {
   const up=rotateLocal(upLocal);
   const down=rotateLocal(downLocal);
   const speed=car.v.length();
-  const steerMax=THREE.MathUtils.lerp(.48,.20,clamp(speed/31,0,1));
+  const steerMax=THREE.MathUtils.lerp(.38,.16,clamp(speed/31,0,1));
   const steerAngle=steerInput*steerMax;
+  const uprightness=up.dot(worldUp);
+  const suspensionAuthority=smoothstep(-0.12,0.38,uprightness);
+  const chassisIsInverted=uprightness < -0.18;
   const frontTireStates=[];
 
   // Independent front corners: each wheel has its own unsprung mass,
@@ -544,9 +550,9 @@ function simulate(dt) {
     const hubVelocity=pointVelocity(hub).add(down.clone().multiplyScalar(car.frontLengthV[i]));
     const normalVelocity=hubVelocity.dot(normal);
     let normalLoad=0;
-    if(penetration>0) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,32000);
+    if(penetration>0 && !chassisIsInverted) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,32000);
 
-    let springForce=frontK*(frontRest-length)-frontC*car.frontLengthV[i];
+    let springForce=(frontK*(frontRest-length)-frontC*car.frontLengthV[i])*suspensionAuthority;
     if(length<.22) springForce+=Math.min(16000,(.22-length)*80000);
     if(length>.98) springForce-=Math.min(7000,(length-.98)*50000);
     springForce=clamp(springForce,-2200,21000);
@@ -554,8 +560,12 @@ function simulate(dt) {
 
     // Positive length velocity means the wheel is moving down relative to the chassis.
     const wheelAcceleration=(springForce-normalLoad*Math.max(.4,normal.dot(up)))/frontUnsprungMass;
-    car.frontLengthV[i]+=wheelAcceleration*dt;
-    car.frontLengths[i]+=car.frontLengthV[i]*dt;
+    if(!chassisIsInverted) {
+      car.frontLengthV[i]+=wheelAcceleration*dt;
+      car.frontLengths[i]+=car.frontLengthV[i]*dt;
+    } else {
+      car.frontLengthV[i]=0;
+    }
     if(car.frontLengths[i]<.22) {
       car.frontLengths[i]=.22;
       car.frontLengthV[i]=Math.max(0,car.frontLengthV[i]);
@@ -585,7 +595,7 @@ function simulate(dt) {
     const springLength=Math.max(.15,top.clone().sub(springEnd).dot(up));
     const axlePointVelocity=pointVelocity(springEnd).add(rotateLocal(new THREE.Vector3(0,-car.rearHeaveV,side*.72*Math.cos(car.rearRoll)*car.rearRollV)));
     const relativeUpVelocity=pointVelocity(top).sub(axlePointVelocity).dot(up);
-    let springForce=rearK*(rearFreeLength-springLength)-rearC*relativeUpVelocity;
+    let springForce=(rearK*(rearFreeLength-springLength)-rearC*relativeUpVelocity)*suspensionAuthority;
     springForce=clamp(springForce,-1800,22000);
     car.rearSpringLengths[i]=springLength;
     car.rearSpringForces[i]=springForce;
@@ -598,7 +608,7 @@ function simulate(dt) {
     const hubVelocity=pointVelocity(hub).add(rotateLocal(new THREE.Vector3(0,-car.rearHeaveV,side*trackHalf*Math.cos(car.rearRoll)*car.rearRollV)));
     const normalVelocity=hubVelocity.dot(normal);
     let normalLoad=0;
-    if(penetration>0) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,32000);
+    if(penetration>0 && !chassisIsInverted) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,32000);
     car.rearNormalLoads[i]=normalLoad;
     totalRearUp+=normalLoad*Math.max(.4,normal.dot(up));
     rearRollMoment+=side*trackHalf*normalLoad*Math.max(.4,normal.dot(up));
@@ -606,9 +616,13 @@ function simulate(dt) {
     rearTireStates.push({hub,normal,load:normalLoad,ground,onGround:normalLoad>0,side,steer:0});
   }
 
-  const heaveAcceleration=(totalRearSpring-totalRearUp)/rearAxleMass;
-  car.rearHeaveV+=heaveAcceleration*dt;
-  car.rearHeave+=car.rearHeaveV*dt;
+  if(!chassisIsInverted) {
+    const heaveAcceleration=(totalRearSpring-totalRearUp)/rearAxleMass;
+    car.rearHeaveV+=heaveAcceleration*dt;
+    car.rearHeave+=car.rearHeaveV*dt;
+  } else {
+    car.rearHeaveV=0;
+  }
   if(car.rearHeave<.24) { car.rearHeave=.24; car.rearHeaveV=Math.max(0,car.rearHeaveV); }
   if(car.rearHeave>.98) { car.rearHeave=.98; car.rearHeaveV=Math.min(0,car.rearHeaveV); }
 
@@ -645,7 +659,7 @@ function simulate(dt) {
         } else if(brakeInput && longSpeed<-.85) {
           longForce=Math.min(7600,Math.abs(longSpeed)*1600);
         } else {
-          longForce=throttleInput*2200;
+          longForce=throttleInput*3600;
         }
       } else if(handbrake) {
         longForce=-Math.sign(longSpeed)*Math.min(7200,Math.abs(longSpeed)*2200);
@@ -675,10 +689,20 @@ function simulate(dt) {
   torqueTotal.add(car.w.clone().multiplyScalar(-78));
 
   // Chassis underside collision / bump-stop protection.
+  // Contact samples cover the underside, roof/cage and side rails. When the
+  // vehicle rolls over, the actual upper body can now support it instead of
+  // allowing hidden underside points to push it through the ground.
   const chassisPoints=[
-    new THREE.Vector3(-.72,-.37,-1.08),new THREE.Vector3(.72,-.37,-1.08),
-    new THREE.Vector3(-.72,-.37,1.08),new THREE.Vector3(.72,-.37,1.08)
+    new THREE.Vector3(-.75,-.37,-1.08),new THREE.Vector3(.75,-.37,-1.08),
+    new THREE.Vector3(-.75,-.37,1.08),new THREE.Vector3(.75,-.37,1.08),
+    new THREE.Vector3(-.68,.98,-.62),new THREE.Vector3(.68,.98,-.62),
+    new THREE.Vector3(-.68,.98,.62),new THREE.Vector3(.68,.98,.62),
+    new THREE.Vector3(-.88,.12,-.86),new THREE.Vector3(.88,.12,-.86),
+    new THREE.Vector3(-.88,.68,-.72),new THREE.Vector3(.88,.68,-.72),
+    new THREE.Vector3(-.85,-.06,-1.60),new THREE.Vector3(.85,-.06,-1.60),
+    new THREE.Vector3(-.85,-.08,1.60),new THREE.Vector3(.85,-.08,1.60)
   ];
+  let hasChassisContact=false;
   for(const local of chassisPoints) {
     const point=localToWorld(local);
     const ground=terrainHeight(point.x,point.z);
@@ -686,9 +710,20 @@ function simulate(dt) {
     if(penetration>0) {
       const normal=terrainNormal(point.x,point.z);
       const vn=pointVelocity(point).dot(normal);
-      const collisionForce=clamp(penetration*60000-vn*5200,0,28000);
-      addForceAt(normal.multiplyScalar(collisionForce),point);
+      const collisionForce=clamp(penetration*82000-vn*6200,0,42000);
+      if(collisionForce>0) {
+        hasChassisContact=true;
+        addForceAt(normal.multiplyScalar(collisionForce),point);
+      }
     }
+  }
+
+  // A wider stance plus a grounded-only anti-roll moment keeps quick turns
+  // from tripping the chassis, while leaving airborne rotation unrestricted.
+  if(car.grounded || hasChassisContact) {
+    const uprightCorrection=up.clone().cross(worldUp);
+    torqueTotal.addScaledVector(uprightCorrection,5200);
+    torqueTotal.addScaledVector(car.w,-260);
   }
 
   const acceleration=forceTotal.clone().multiplyScalar(1/car.mass);
@@ -698,9 +733,9 @@ function simulate(dt) {
   const inverse=car.q.clone().invert();
   const localTorque=torqueTotal.clone().applyQuaternion(inverse);
   const localAngularAcceleration=new THREE.Vector3(
-    localTorque.x/310,
-    localTorque.y/1080,
-    localTorque.z/1250
+    localTorque.x/520,
+    localTorque.y/1400,
+    localTorque.z/2200
   );
   const worldAngularAcceleration=localAngularAcceleration.applyQuaternion(car.q);
   car.w.addScaledVector(worldAngularAcceleration,dt);
@@ -725,7 +760,7 @@ function updateVehicleVisuals() {
     const wheel=wheelNodes[i];
     wheel.position.copy(hub);
     const speed=car.v.length();
-    const steerMax=THREE.MathUtils.lerp(.48,.20,clamp(speed/31,0,1));
+    const steerMax=THREE.MathUtils.lerp(.38,.16,clamp(speed/31,0,1));
     const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-steerInput*steerMax);
     const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[i]);
     wheel.quaternion.copy(steerQ).multiply(spinQ);

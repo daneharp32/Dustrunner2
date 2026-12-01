@@ -588,7 +588,7 @@ let accumulator=0;
 function simulate(dt) {
   // Smooth abrupt keyboard taps into predictable throttle and steering inputs.
   // The short response delay keeps the truck responsive without snapping its tires loose.
-  steerInput += (steerCommand-steerInput)*(1-Math.exp(-dt*10));
+  steerInput += (steerCommand-steerInput)*(1-Math.exp(-dt*14));
   throttleInput += (throttleCommand-throttleInput)*(1-Math.exp(-dt*5.5));
   forceTotal.set(0,-car.mass*9.81,0);
   torqueTotal.set(0,0,0);
@@ -596,7 +596,7 @@ function simulate(dt) {
   const up=rotateLocal(upLocal);
   const down=rotateLocal(downLocal);
   const speed=car.v.length();
-  const steerMax=THREE.MathUtils.lerp(.40,.22,clamp(speed/36,0,1));
+  const steerMax=THREE.MathUtils.lerp(.46,.29,clamp(speed/38,0,1));
   const steerAngle=steerInput*steerMax;
   const uprightness=up.dot(worldUp);
   const suspensionAuthority=smoothstep(-0.12,0.38,uprightness);
@@ -720,7 +720,9 @@ function simulate(dt) {
     const longSpeed=velocity.dot(forward);
     const lateralSpeed=velocity.dot(right);
     const normalLoad=Math.max(0,s.load);
-    const surfaceMu=item.isRear?(handbrake?0.48:0.76):0.90;
+    // Slightly lower rear grip preserves a drift balance, but both axles
+    // now have enough bite to keep the truck on line and catch a slide.
+    const surfaceMu=item.isRear?(handbrake?0.60:0.90):1.02;
     const grip=normalLoad*surfaceMu;
     let longForce=0;
 
@@ -744,11 +746,18 @@ function simulate(dt) {
       else longForce=-longSpeed*42;
     }
 
-    // A tanh tire curve gives a soft breakaway: steering continues to work
-    // during a slide, but the rear gradually washes wider on loose ground.
-    const slipAngle=Math.atan2(lateralSpeed,Math.max(2.4,Math.abs(longSpeed)));
-    const corneringScale=item.isRear?0.24:0.20;
-    let lateralForce=-grip*Math.tanh(slipAngle/corneringScale);
+    // Progressive gravel tire curve: the front builds cornering force sooner
+    // so countersteer can catch the truck, while the rear accepts a little more
+    // slip angle before reaching its peak. Past the peak, force falls only
+    // gently, creating a controllable drift instead of an abrupt spin.
+    const slipAngle=Math.atan2(lateralSpeed,Math.max(2.2,Math.abs(longSpeed)));
+    const peakSlipAngle=item.isRear?0.27:0.20;
+    const normalizedSlip=Math.abs(slipAngle)/peakSlipAngle;
+    let lateralResponse=Math.tanh(normalizedSlip*1.05);
+    if(normalizedSlip>1) {
+      lateralResponse*=1-Math.min(0.12,(normalizedSlip-1)*0.06);
+    }
+    let lateralForce=-Math.sign(lateralSpeed)*grip*lateralResponse;
 
     const magnitude=Math.hypot(longForce,lateralForce);
     if(magnitude>grip && magnitude>0) {
@@ -763,9 +772,9 @@ function simulate(dt) {
 
     // Loose dirt is kicked up when a loaded tire is scrubbing sideways or
     // the driven rear tires are working hard. The dust also makes grip loss readable.
-    const slideAmount=Math.abs(lateralSpeed)+(item.isRear?Math.max(0,throttleInput)*1.2:0);
-    if(normalLoad>250 && speed>2.5 && slideAmount>2.8 &&
-       Math.random()<clamp((slideAmount-2.4)*0.22,0.08,0.72)) {
+    const slideAmount=Math.abs(lateralSpeed)+(item.isRear?Math.max(0,throttleInput)*0.9:0);
+    if(normalLoad>250 && speed>3.0 && slideAmount>3.5 &&
+       Math.random()<clamp((slideAmount-3.1)*0.18,0.06,0.55)) {
       const dustDirection=right.clone().multiplyScalar(-Math.sign(lateralSpeed||1))
         .add(forward.clone().multiplyScalar(-Math.sign(longSpeed)*0.18)).normalize();
       emitDust(point,dustDirection,slideAmount);
@@ -849,7 +858,7 @@ function updateVehicleVisuals() {
     const wheel=wheelNodes[i];
     wheel.position.copy(hub);
     const speed=car.v.length();
-    const steerMax=THREE.MathUtils.lerp(.40,.22,clamp(speed/36,0,1));
+    const steerMax=THREE.MathUtils.lerp(.46,.29,clamp(speed/38,0,1));
     const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-steerInput*steerMax);
     const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[i]);
     wheel.quaternion.copy(steerQ).multiply(spinQ);

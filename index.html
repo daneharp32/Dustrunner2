@@ -753,6 +753,13 @@ const hood=addLoftedShell(bodywork,[
   {z:-.86,width:.70,centerY:.25,height:.20},
   {z:-.67,width:.59,centerY:.23,height:.15}
 ],bodyMat,32);
+// Twin pinstripes follow the hood crown and reinforce its tapered shape.
+for(const side of [-1,1]) {
+  addTubeCurve(bodywork,[
+    [side*.19,.47,-1.78],[side*.22,.49,-1.50],
+    [side*.22,.49,-1.20],[side*.19,.45,-.91]
+  ],.012,bodyAccent,24);
+}
 
 // Curved front and rear quarter skins form real openings around the tires.
 // Their arched lower contours leave the wheel travel visibly unobstructed.
@@ -867,7 +874,7 @@ const bedSideCommands=[
   ["Q",1.22,.08,.58,.16]
 ];
 for(const side of [-1,1]) {
-  addCurvedSideSkin(bodywork,side,bedSideCommands,bodyAccent,.83,.045,.025);
+  addCurvedSideSkin(bodywork,side,bedSideCommands,bodyMat,.90,.065,.035);
   addTubeBetween(bodywork,frameMat,.035,new THREE.Vector3(side*.84,.50,.77),new THREE.Vector3(side*.84,.47,1.72));
   addTubeBetween(bodywork,trimMat,.04,new THREE.Vector3(side*.82,.12,.73),new THREE.Vector3(side*.82,.12,1.75));
 }

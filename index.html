@@ -823,12 +823,12 @@ for(const side of [-1,1]) {
     for(let i=0;i<=36;i++) {
       const a=i/36*Math.PI;
       arc.push([
-        side*1.045,
+        side*1.055,
         wheelArchCenterY+wheelArchRadius*Math.sin(a),
         wheelZ+wheelArchRadius*Math.cos(a)
       ]);
     }
-    addTubeCurve(bodywork,arc,.026,bodyDark,52);
+    addTubeCurve(bodywork,arc,.035,bodyDark,52);
   }
 
   // A subtle straight shoulder crease ties the round arches into the long
@@ -887,19 +887,19 @@ addBox(bodywork,alloyMat,[1.30,.075,.32],[0,-.31,-1.73]);
 
 // Cab lower cowl and sloped greenhouse. The cab is shorter and lower,
 // centered between the axles, with a noticeably raked windshield and roof.
-addBox(bodywork,bodyDark,[1.50,.18,.22],[0,.22,-.58]);
+addBox(bodywork,bodyDark,[1.50,.28,.22],[0,.27,-.58]);
 addQuad(bodywork,[
   [-.65,.40,-.65],[.65,.40,-.65],
-  [.57,.91,-.39],[-.57,.91,-.39]
+  [.57,.94,-.39],[-.57,.94,-.39]
 ],glassMat);
 addQuad(bodywork,[
-  [-.57,.91,.39],[.57,.91,.39],
+  [-.57,.94,.39],[.57,.94,.39],
   [.62,.43,.59],[-.62,.43,.59]
 ],glassMat);
 for(const side of [-1,1]) {
   addQuad(bodywork,[
     [side*.79,.44,-.43],[side*.79,.44,.43],
-    [side*.63,.90,.32],[side*.63,.90,-.30]
+    [side*.63,.94,.32],[side*.63,.94,-.30]
   ],glassMat);
   addTubeBetween(bodywork,frameMat,.042,
     new THREE.Vector3(side*.80,.40,-.64),
@@ -973,10 +973,10 @@ addTubeBetween(bodywork,frameMat,.040,
 // Spare is laid flat in the bed; its bottom now sits on the bed floor.
 const spareTire=new THREE.Mesh(new THREE.TorusGeometry(.30,.105,12,36),tireMat);
 spareTire.rotation.x=Math.PI/2;
-spareTire.position.set(0,.30,1.30);
+spareTire.position.set(0,.235,1.30);
 bodywork.add(spareTire);
 const spareRim=new THREE.Mesh(new THREE.CylinderGeometry(.19,.19,.13,24),rimMat);
-spareRim.position.set(0,.32,1.30);
+spareRim.position.set(0,.255,1.30);
 bodywork.add(spareRim);
 
 // Small rear bumper and taillights stay within the body envelope.
@@ -1003,7 +1003,7 @@ const numberMaterial=new THREE.MeshBasicMaterial({map:numberTexture,side:THREE.D
 for(const side of [-1,1]) {
   const plate=new THREE.Mesh(new THREE.PlaneGeometry(.32,.22),numberMaterial);
   plate.rotation.y=side*Math.PI/2;
-  plate.position.set(side*1.052,.20,.07);
+  plate.position.set(side*1.045,.20,.07);
   bodywork.add(plate);
 }
 

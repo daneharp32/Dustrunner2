@@ -912,7 +912,7 @@ function simulate(dt) {
   // Gentle airborne pitch control. Throttle adds a little extra damping only
   // against nose-down rotation, so holding W checks a forward rotation without
   // locking the truck in place or interfering with normal ground handling.
-  if(!car.grounded && !hasChassisContact && uprightness>0.25) {
+  if(!car.grounded && !hasChassisContact) {
     const localAngularVelocity=car.w.clone().applyQuaternion(car.q.clone().invert());
     const throttleAir=clamp(throttleInput,0,1);
     const noseDownRate=Math.max(0,-localAngularVelocity.x);

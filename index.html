@@ -120,6 +120,68 @@ sun.shadow.camera.bottom = -243;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
+const DUST_COUNT=420;
+const dustPositions=new Float32Array(DUST_COUNT*3);
+const dustVelocities=new Float32Array(DUST_COUNT*3);
+const dustAges=new Float32Array(DUST_COUNT);
+const dustLifetimes=new Float32Array(DUST_COUNT);
+for(let i=0;i<DUST_COUNT;i++) {
+  dustPositions[i*3+1]=-1000;
+  dustAges[i]=-1;
+}
+const dustGeometry=new THREE.BufferGeometry();
+dustGeometry.setAttribute("position",new THREE.BufferAttribute(dustPositions,3));
+const dustCanvas=document.createElement("canvas");
+dustCanvas.width=64; dustCanvas.height=64;
+const dustContext=dustCanvas.getContext("2d");
+const dustGradient=dustContext.createRadialGradient(32,32,2,32,32,31);
+dustGradient.addColorStop(0,"rgba(218,190,151,.72)");
+dustGradient.addColorStop(.55,"rgba(190,160,123,.34)");
+dustGradient.addColorStop(1,"rgba(165,138,105,0)");
+dustContext.fillStyle=dustGradient;
+dustContext.fillRect(0,0,64,64);
+const dustTexture=new THREE.CanvasTexture(dustCanvas);
+const dustMaterial=new THREE.PointsMaterial({
+  color:0xc7aa82,map:dustTexture,size:.58,transparent:true,opacity:.34,
+  depthWrite:false,sizeAttenuation:true
+});
+const dustPoints=new THREE.Points(dustGeometry,dustMaterial);
+dustPoints.frustumCulled=false;
+scene.add(dustPoints);
+let dustCursor=0;
+function emitDust(point,direction,intensity) {
+  const index=dustCursor++%DUST_COUNT;
+  const offset=index*3;
+  const spread=.28+Math.random()*.42;
+  dustPositions[offset]=point.x+(Math.random()-.5)*.16;
+  dustPositions[offset+1]=point.y+.04;
+  dustPositions[offset+2]=point.z+(Math.random()-.5)*.16;
+  dustVelocities[offset]=direction.x*spread+(Math.random()-.5)*.65;
+  dustVelocities[offset+1]=.34+Math.random()*.54;
+  dustVelocities[offset+2]=direction.z*spread+(Math.random()-.5)*.65;
+  dustAges[index]=0;
+  dustLifetimes[index]=.42+Math.min(.28,intensity*.018);
+}
+function updateDust(dt) {
+  for(let i=0;i<DUST_COUNT;i++) {
+    if(dustAges[i]<0) continue;
+    dustAges[i]+=dt;
+    const offset=i*3;
+    if(dustAges[i]>=dustLifetimes[i]) {
+      dustAges[i]=-1;
+      dustPositions[offset+1]=-1000;
+      continue;
+    }
+    dustPositions[offset]+=dustVelocities[offset]*dt;
+    dustPositions[offset+1]+=dustVelocities[offset+1]*dt;
+    dustPositions[offset+2]+=dustVelocities[offset+2]*dt;
+    dustVelocities[offset]*=Math.exp(-1.1*dt);
+    dustVelocities[offset+1]+=0.28*dt;
+    dustVelocities[offset+2]*=Math.exp(-1.1*dt);
+  }
+  dustGeometry.attributes.position.needsUpdate=true;
+}
+
 const clamp = THREE.MathUtils.clamp;
 const smoothstep = (a,b,x) => {
   const t = clamp((x-a)/(b-a),0,1);
@@ -352,8 +414,8 @@ const rearK=11200;
 const rearC=1650;
 const rearAxleMass=118;
 const rearRollInertia=235;
-const tireK=145000;
-const tireC=4200;
+const tireK=108000;
+const tireC=2900;
 const trackHalf=1.18;
 
 const forceTotal=new THREE.Vector3();
@@ -477,12 +539,12 @@ const engineBlock=addBox(vehicleRoot,frameMat,[.7,.40,.75],[0,-.05,.82]);
 const seat=addBox(vehicleRoot,bodyDark,[.72,.42,.6],[0,.35,.34]);
 
 const keys={};
-let steerInput=0, throttleInput=0, brakeInput=0, handbrake=false;
+let steerInput=0, steerCommand=0, throttleInput=0, throttleCommand=0, brakeInput=0, handbrake=false;
 let lastBumpMessage=0;
 function updateControls() {
   const w=!!keys.KeyW, s=!!keys.KeyS, a=!!keys.KeyA, d=!!keys.KeyD;
-  throttleInput=(w?1:0)-(s?1:0);
-  steerInput=(d?1:0)-(a?1:0);
+  throttleCommand=(w?1:0)-(s?1:0);
+  steerCommand=(d?1:0)-(a?1:0);
   brakeInput=s?1:0;
   handbrake=!!keys.Space;
 }
@@ -524,13 +586,17 @@ function centerMessage(title,subtitle) {
 const fixedDt=1/120;
 let accumulator=0;
 function simulate(dt) {
+  // Smooth abrupt keyboard taps into predictable throttle and steering inputs.
+  // The short response delay keeps the truck responsive without snapping its tires loose.
+  steerInput += (steerCommand-steerInput)*(1-Math.exp(-dt*10));
+  throttleInput += (throttleCommand-throttleInput)*(1-Math.exp(-dt*5.5));
   forceTotal.set(0,-car.mass*9.81,0);
   torqueTotal.set(0,0,0);
 
   const up=rotateLocal(upLocal);
   const down=rotateLocal(downLocal);
   const speed=car.v.length();
-  const steerMax=THREE.MathUtils.lerp(.38,.16,clamp(speed/31,0,1));
+  const steerMax=THREE.MathUtils.lerp(.40,.22,clamp(speed/36,0,1));
   const steerAngle=steerInput*steerMax;
   const uprightness=up.dot(worldUp);
   const suspensionAuthority=smoothstep(-0.12,0.38,uprightness);
@@ -634,7 +700,9 @@ function simulate(dt) {
   car.rearRoll=clamp(car.rearRoll,-.34,.34);
   car.grounded=false;
 
-  // Tire forces are limited by the available normal load (combined grip circle).
+  // Loose-gravel tire model. Front tires retain a little more lateral bite
+  // than the rear, while both axles build force progressively as slip grows.
+  // This gives the truck a readable slide instead of an abrupt grip/no-grip switch.
   const allTires=[
     {state:frontTireStates[0],index:0,isRear:false},
     {state:frontTireStates[1],index:1,isRear:false},
@@ -646,47 +714,57 @@ function simulate(dt) {
     const steer=item.isRear?0:s.steer;
     const forward=rotateLocal(new THREE.Vector3(Math.sin(steer),0,-Math.cos(steer))).normalize();
     const right=rotateLocal(new THREE.Vector3(Math.cos(steer),0,Math.sin(steer))).normalize();
-    const point=s.hub.clone().add(s.normal.clone().multiplyScalar(-wheelRadius*.75));
+    // Put tire forces at the bottom of the tire, close to the real contact patch.
+    const point=s.hub.clone().add(s.normal.clone().multiplyScalar(-wheelRadius));
     const velocity=pointVelocity(point);
     const longSpeed=velocity.dot(forward);
     const lateralSpeed=velocity.dot(right);
-    // Keep the front tires relatively planted for steering. The rear tires
-    // release progressively sooner, allowing a controllable power slide.
-    const grip=Math.max(0,s.load)*(item.isRear?1.08:1.18);
+    const normalLoad=Math.max(0,s.load);
+    const surfaceMu=item.isRear?(handbrake?0.48:0.76):0.90;
+    const grip=normalLoad*surfaceMu;
     let longForce=0;
-    let lateralForce=0;
 
     if(item.isRear) {
-      if(throttleInput!==0) {
-        if(brakeInput && longSpeed>.85) {
-          longForce=-Math.min(7600,longSpeed*1600);
-        } else if(brakeInput && longSpeed<-.85) {
-          longForce=Math.min(7600,Math.abs(longSpeed)*1600);
-        } else {
-          longForce=throttleInput*4800;
-        }
+      if(brakeInput) {
+        longForce=-Math.sign(longSpeed)*Math.min(7200,Math.abs(longSpeed)*1750);
       } else if(handbrake) {
-        longForce=-Math.sign(longSpeed)*Math.min(7200,Math.abs(longSpeed)*2200);
+        longForce=-Math.sign(longSpeed)*Math.min(7600,Math.abs(longSpeed)*1900);
+      } else if(throttleInput!==0) {
+        longForce=throttleInput*4800;
       } else {
-        longForce=-longSpeed*95;
+        longForce=-longSpeed*72;
       }
     } else {
-      if(brakeInput) longForce=-Math.sign(longSpeed)*Math.min(2250,Math.abs(longSpeed)*1500);
-      else if(handbrake) longForce=-Math.sign(longSpeed)*Math.min(900,Math.abs(longSpeed)*700);
-      else longForce=-longSpeed*38;
+      if(brakeInput) longForce=-Math.sign(longSpeed)*Math.min(3200,Math.abs(longSpeed)*1400);
+      else longForce=-longSpeed*42;
     }
-    const lateralStiffness=item.isRear?1450:2350;
-    lateralForce=-lateralSpeed*lateralStiffness;
+
+    // A tanh tire curve gives a soft breakaway: steering continues to work
+    // during a slide, but the rear gradually washes wider on loose ground.
+    const slipAngle=Math.atan2(lateralSpeed,Math.max(2.4,Math.abs(longSpeed)));
+    const corneringScale=item.isRear?0.24:0.20;
+    let lateralForce=-grip*Math.tanh(slipAngle/corneringScale);
 
     const magnitude=Math.hypot(longForce,lateralForce);
     if(magnitude>grip && magnitude>0) {
       const scale=grip/magnitude;
-      longForce*=scale; lateralForce*=scale;
+      longForce*=scale;
+      lateralForce*=scale;
     }
     const tireForce=forward.multiplyScalar(longForce).add(right.multiplyScalar(lateralForce));
-    if(s.load>0) addForceAt(tireForce,point);
-    if(s.onGround && s.load>150) car.grounded=true;
+    if(normalLoad>0) addForceAt(tireForce,point);
+    if(s.onGround && normalLoad>150) car.grounded=true;
     car.wheelSpin[item.index]+=longSpeed/wheelRadius*dt;
+
+    // Loose dirt is kicked up when a loaded tire is scrubbing sideways or
+    // the driven rear tires are working hard. The dust also makes grip loss readable.
+    const slideAmount=Math.abs(lateralSpeed)+(item.isRear?Math.max(0,throttleInput)*1.2:0);
+    if(normalLoad>250 && speed>2.5 && slideAmount>2.8 &&
+       Math.random()<clamp((slideAmount-2.4)*0.22,0.08,0.72)) {
+      const dustDirection=right.clone().multiplyScalar(-Math.sign(lateralSpeed||1))
+        .add(forward.clone().multiplyScalar(-Math.sign(longSpeed)*0.18)).normalize();
+      emitDust(point,dustDirection,slideAmount);
+    }
   }
 
   // Aerodynamic drag and mild angular damping. Slightly lower drag lets the
@@ -766,7 +844,7 @@ function updateVehicleVisuals() {
     const wheel=wheelNodes[i];
     wheel.position.copy(hub);
     const speed=car.v.length();
-    const steerMax=THREE.MathUtils.lerp(.38,.16,clamp(speed/31,0,1));
+    const steerMax=THREE.MathUtils.lerp(.40,.22,clamp(speed/36,0,1));
     const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-steerInput*steerMax);
     const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[i]);
     wheel.quaternion.copy(steerQ).multiply(spinQ);
@@ -898,6 +976,7 @@ function animate(now) {
   updateVehicleVisuals();
   updateCamera(Math.max(realDt,.001));
   updateHud();
+  updateDust(realDt);
 
   if(now-lastBumpMessage>5200) $("centerMsg").classList.remove("show");
   renderer.render(scene,camera);

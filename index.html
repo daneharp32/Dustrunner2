@@ -726,7 +726,12 @@ function simulate(dt) {
 
     if(item.isRear) {
       if(brakeInput) {
-        longForce=-Math.sign(longSpeed)*Math.min(7200,Math.abs(longSpeed)*1750);
+        if(Math.abs(longSpeed)>0.85) {
+          longForce=-Math.sign(longSpeed)*Math.min(7200,Math.abs(longSpeed)*1750);
+        } else {
+          // Once nearly stopped, S transitions smoothly from braking to reverse.
+          longForce=throttleInput*3000;
+        }
       } else if(handbrake) {
         longForce=-Math.sign(longSpeed)*Math.min(7600,Math.abs(longSpeed)*1900);
       } else if(throttleInput!==0) {

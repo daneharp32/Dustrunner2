@@ -309,8 +309,10 @@ const car = {
   v:new THREE.Vector3(),
   w:new THREE.Vector3(),
   mass:920,
-  frontLengths:[.50,.50],
+  frontLengths:[.52,.52],
+  frontLengthV:[0,0],
   frontForces:[0,0],
+  frontNormalLoads:[0,0],
   rearHeave:.52,
   rearHeaveV:0,
   rearRoll:0,
@@ -338,6 +340,7 @@ const wheelRadius=.46;
 const frontRest=.62;
 const frontK=19000;
 const frontC=2700;
+const frontUnsprungMass=46;
 const rearFreeLength=.65;
 const rearK=18500;
 const rearC=2500;
@@ -491,8 +494,10 @@ function resetVehicle() {
   car.q.identity();
   car.v.set(0,0,0);
   car.w.set(0,0,0);
-  car.frontLengths=[.50,.50];
+  car.frontLengths=[.52,.52];
+  car.frontLengthV=[0,0];
   car.frontForces=[0,0];
+  car.frontNormalLoads=[0,0];
   car.rearHeave=.52; car.rearHeaveV=0;
   car.rearRoll=0; car.rearRollV=0;
   car.rearSpringLengths=[.52,.52];
@@ -523,28 +528,42 @@ function simulate(dt) {
   const steerAngle=steerInput*steerMax;
   const frontTireStates=[];
 
-  // Independent front corners: each wheel has its own ray length, spring and damper.
+  // Independent front corners: each wheel has its own unsprung mass,
+  // suspension travel, spring/damper and tire contact force.
   for(let i=0;i<2;i++) {
     const side=i===0?-1:1;
     const anchor=localToWorld(frontAnchors[i]);
-    const ground=terrainHeight(anchor.x,anchor.z);
-    const rawLength=(anchor.y-(ground+wheelRadius))/Math.max(.55,up.y);
-    const length=clamp(rawLength,.27,.88);
-    const mountVelocity=pointVelocity(anchor);
-    let springForce=0;
-    if(rawLength<=.88) {
-      springForce=frontK*(frontRest-length)-frontC*mountVelocity.dot(up);
-      if(rawLength<.27) springForce+=Math.min(26000,(.27-rawLength)*160000);
-      springForce=clamp(springForce,-3500,27000);
-      addForceAt(up.clone().multiplyScalar(springForce),anchor);
-    }
-    car.frontLengths[i]=length;
-    car.frontForces[i]=springForce;
+    const length=car.frontLengths[i];
     const hub=anchor.clone().add(down.clone().multiplyScalar(length));
-    const onGround=rawLength<=.88;
-    const normal=terrainNormal(anchor.x,anchor.z);
-    const load=onGround?Math.max(0,springForce/Math.max(.35,up.dot(normal))):0;
-    frontTireStates.push({hub,normal,load,ground,onGround,side,steer:steerAngle});
+    const ground=terrainHeight(hub.x,hub.z);
+    const normal=terrainNormal(hub.x,hub.z);
+    const penetration=ground+wheelRadius-hub.y;
+    const hubVelocity=pointVelocity(hub).add(down.clone().multiplyScalar(car.frontLengthV[i]));
+    const normalVelocity=hubVelocity.dot(normal);
+    let normalLoad=0;
+    if(penetration>0) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,32000);
+
+    let springForce=frontK*(frontRest-length)-frontC*car.frontLengthV[i];
+    if(length<.27) springForce+=Math.min(26000,(.27-length)*160000);
+    if(length>.88) springForce-=Math.min(14000,(length-.88)*90000);
+    springForce=clamp(springForce,-3500,27000);
+    addForceAt(up.clone().multiplyScalar(springForce),anchor);
+
+    // Positive length velocity means the wheel is moving down relative to the chassis.
+    const wheelAcceleration=(springForce-normalLoad*Math.max(.4,normal.dot(up)))/frontUnsprungMass;
+    car.frontLengthV[i]+=wheelAcceleration*dt;
+    car.frontLengths[i]+=car.frontLengthV[i]*dt;
+    if(car.frontLengths[i]<.27) {
+      car.frontLengths[i]=.27;
+      car.frontLengthV[i]=Math.max(0,car.frontLengthV[i]);
+    }
+    if(car.frontLengths[i]>.88) {
+      car.frontLengths[i]=.88;
+      car.frontLengthV[i]=Math.min(0,car.frontLengthV[i]);
+    }
+    car.frontForces[i]=springForce;
+    car.frontNormalLoads[i]=normalLoad;
+    frontTireStates.push({hub,normal,load:normalLoad,ground,onGround:normalLoad>0,side,steer:steerAngle});
   }
 
   // Solid rear axle: both hubs share one heave coordinate and one beam roll angle.

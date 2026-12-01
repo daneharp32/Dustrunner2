@@ -88,12 +88,15 @@
 import * as THREE from "three";
 
 const $ = (id) => document.getElementById(id);
+const WORLD_SCALE = 1.35;
+const PHYSICS_TIME_SCALE = 0.72;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9eb4c0);
-scene.fog = new THREE.Fog(0x9eb4c0, 95, 300);
+scene.scale.setScalar(WORLD_SCALE);
+scene.fog = new THREE.Fog(0x9eb4c0, 95*WORLD_SCALE, 300*WORLD_SCALE);
 
-const camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.1, 650);
-camera.position.set(0, 5, 12);
+const camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.1, 900);
+camera.position.set(0, 5*WORLD_SCALE, 12*WORLD_SCALE);
 
 const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:"high-performance" });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
@@ -110,10 +113,10 @@ const sun = new THREE.DirectionalLight(0xffe5bd, 2.4);
 sun.position.set(-55, 95, 45);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -100;
-sun.shadow.camera.right = 100;
-sun.shadow.camera.top = 100;
-sun.shadow.camera.bottom = -180;
+sun.shadow.camera.left = -135;
+sun.shadow.camera.right = 135;
+sun.shadow.camera.top = 135;
+sun.shadow.camera.bottom = -243;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
@@ -338,16 +341,16 @@ const rearTopMounts=[
 ];
 const wheelRadius=.46;
 const frontRest=.62;
-const frontK=19000;
-const frontC=2700;
+const frontK=14500;
+const frontC=1550;
 const frontUnsprungMass=46;
 const rearFreeLength=.65;
-const rearK=18500;
-const rearC=2500;
+const rearK=14000;
+const rearC=1500;
 const rearAxleMass=118;
 const rearRollInertia=235;
-const tireK=235000;
-const tireC=7600;
+const tireK=185000;
+const tireC=5200;
 const trackHalf=1.03;
 
 const forceTotal=new THREE.Vector3();
@@ -476,7 +479,7 @@ let lastBumpMessage=0;
 function updateControls() {
   const w=!!keys.KeyW, s=!!keys.KeyS, a=!!keys.KeyA, d=!!keys.KeyD;
   throttleInput=(w?1:0)-(s?1:0);
-  steerInput=(a?1:0)-(d?1:0);
+  steerInput=(d?1:0)-(a?1:0);
   brakeInput=s?1:0;
   handbrake=!!keys.Space;
 }
@@ -544,21 +547,21 @@ function simulate(dt) {
     if(penetration>0) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,32000);
 
     let springForce=frontK*(frontRest-length)-frontC*car.frontLengthV[i];
-    if(length<.27) springForce+=Math.min(26000,(.27-length)*160000);
-    if(length>.88) springForce-=Math.min(14000,(length-.88)*90000);
-    springForce=clamp(springForce,-3500,27000);
+    if(length<.22) springForce+=Math.min(16000,(.22-length)*80000);
+    if(length>.98) springForce-=Math.min(7000,(length-.98)*50000);
+    springForce=clamp(springForce,-2200,21000);
     addForceAt(up.clone().multiplyScalar(springForce),anchor);
 
     // Positive length velocity means the wheel is moving down relative to the chassis.
     const wheelAcceleration=(springForce-normalLoad*Math.max(.4,normal.dot(up)))/frontUnsprungMass;
     car.frontLengthV[i]+=wheelAcceleration*dt;
     car.frontLengths[i]+=car.frontLengthV[i]*dt;
-    if(car.frontLengths[i]<.27) {
-      car.frontLengths[i]=.27;
+    if(car.frontLengths[i]<.22) {
+      car.frontLengths[i]=.22;
       car.frontLengthV[i]=Math.max(0,car.frontLengthV[i]);
     }
-    if(car.frontLengths[i]>.88) {
-      car.frontLengths[i]=.88;
+    if(car.frontLengths[i]>.98) {
+      car.frontLengths[i]=.98;
       car.frontLengthV[i]=Math.min(0,car.frontLengthV[i]);
     }
     car.frontForces[i]=springForce;
@@ -583,7 +586,7 @@ function simulate(dt) {
     const axlePointVelocity=pointVelocity(springEnd).add(rotateLocal(new THREE.Vector3(0,-car.rearHeaveV,side*.72*Math.cos(car.rearRoll)*car.rearRollV)));
     const relativeUpVelocity=pointVelocity(top).sub(axlePointVelocity).dot(up);
     let springForce=rearK*(rearFreeLength-springLength)-rearC*relativeUpVelocity;
-    springForce=clamp(springForce,-2500,26000);
+    springForce=clamp(springForce,-1800,22000);
     car.rearSpringLengths[i]=springLength;
     car.rearSpringForces[i]=springForce;
     totalRearSpring+=springForce;
@@ -606,10 +609,10 @@ function simulate(dt) {
   const heaveAcceleration=(totalRearSpring-totalRearUp)/rearAxleMass;
   car.rearHeaveV+=heaveAcceleration*dt;
   car.rearHeave+=car.rearHeaveV*dt;
-  if(car.rearHeave<.30) { car.rearHeave=.30; car.rearHeaveV=Math.max(0,car.rearHeaveV); }
-  if(car.rearHeave>.88) { car.rearHeave=.88; car.rearHeaveV=Math.min(0,car.rearHeaveV); }
+  if(car.rearHeave<.24) { car.rearHeave=.24; car.rearHeaveV=Math.max(0,car.rearHeaveV); }
+  if(car.rearHeave>.98) { car.rearHeave=.98; car.rearHeaveV=Math.min(0,car.rearHeaveV); }
 
-  rearRollMoment-=car.rearRoll*25500+car.rearRollV*3300;
+  rearRollMoment-=car.rearRoll*18000+car.rearRollV*2500;
   car.rearRollV+=rearRollMoment/rearRollInertia*dt;
   car.rearRoll+=car.rearRollV*dt;
   car.rearRoll=clamp(car.rearRoll,-.34,.34);
@@ -642,7 +645,7 @@ function simulate(dt) {
         } else if(brakeInput && longSpeed<-.85) {
           longForce=Math.min(7600,Math.abs(longSpeed)*1600);
         } else {
-          longForce=throttleInput*3150;
+          longForce=throttleInput*2200;
         }
       } else if(handbrake) {
         longForce=-Math.sign(longSpeed)*Math.min(7200,Math.abs(longSpeed)*2200);
@@ -683,7 +686,7 @@ function simulate(dt) {
     if(penetration>0) {
       const normal=terrainNormal(point.x,point.z);
       const vn=pointVelocity(point).dot(normal);
-      const collisionForce=clamp(penetration*90000-vn*8500,0,42000);
+      const collisionForce=clamp(penetration*60000-vn*5200,0,28000);
       addForceAt(normal.multiplyScalar(collisionForce),point);
     }
   }
@@ -781,8 +784,8 @@ function updateHud() {
   const mph=car.v.length()*2.23694;
   $("speed").textContent=Math.round(mph);
   $("speedUnit").textContent="MPH · "+(car.grounded?"GROUNDED":"AIRBORNE");
-  const inch=39.3701;
-  const maxTravel=frontRest-.27;
+  const inch=39.3701*WORLD_SCALE;
+  const maxTravel=frontRest-.22;
   const bars=[["flBar","flVal",car.frontLengths[0]],["frBar","frVal",car.frontLengths[1]]];
   for(const [bar,val,len] of bars) {
     const compression=clamp((frontRest-len)/maxTravel,0,1);
@@ -821,7 +824,7 @@ renderer.domElement.addEventListener("wheel",(e)=>{
 const cameraTarget=new THREE.Vector3();
 const cameraDesired=new THREE.Vector3();
 function updateCamera(dt) {
-  cameraTarget.copy(car.p).add(new THREE.Vector3(0,.78,0));
+  cameraTarget.copy(car.p).add(new THREE.Vector3(0,.78,0)).multiplyScalar(WORLD_SCALE);
   const behind=new THREE.Vector3(0,0,camDistance);
   // Mouse drag controls orbit pitch/yaw; the camera also follows vehicle heading.
   behind.applyAxisAngle(new THREE.Vector3(1,0,0),-camPitch);
@@ -831,7 +834,7 @@ function updateCamera(dt) {
     1-2*(car.q.y*car.q.y+car.q.z*car.q.z)
   ));
   behind.applyQuaternion(yawOnly);
-  cameraDesired.copy(car.p).add(behind);
+  cameraDesired.copy(car.p).multiplyScalar(WORLD_SCALE).add(behind);
   const blend=1-Math.exp(-dt*4.5);
   camera.position.lerp(cameraDesired,blend);
   camera.lookAt(cameraTarget);
@@ -843,7 +846,7 @@ function animate(now) {
   requestAnimationFrame(animate);
   const realDt=Math.min(.05,(now-lastTime)/1000);
   lastTime=now;
-  accumulator+=realDt;
+  accumulator+=realDt*PHYSICS_TIME_SCALE;
   updateControls();
   let steps=0;
   while(accumulator>=fixedDt && steps<8) {

@@ -14,7 +14,7 @@ A self-contained browser-based vehicle suspension testbed. Open `index.html` thr
 
 ## Suspension model
 
-- **Front:** two independent spring-damper corners. Each front wheel gets its own terrain sample, suspension compression, damping response, and tire forces.
+- **Front:** two independent spring-damper corners with separate unsprung wheel masses and tire-contact forces. Each front wheel compresses and rebounds independently.
 - **Rear:** one solid axle beam with a shared heave coordinate and a roll degree of freedom. A bump under one rear tire moves and tilts the whole axle, coupling the response at the opposite wheel.
 - **Vehicle:** a six-degree-of-freedom sprung chassis with gravity, force-at-contact-point torque, tire grip limits, braking, and underside impact protection.
 

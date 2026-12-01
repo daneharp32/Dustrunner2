@@ -1293,10 +1293,10 @@ const rearTireStates=[makeTireState(-1),makeTireState(1)];
 const previousRenderState={
   position:car.p.clone(),
   quaternion:car.q.clone(),
-  frontLengths:new Float32Array(2),
+  frontLengths:new Float32Array(car.frontLengths),
   rearHeave:car.rearHeave,
   rearRoll:car.rearRoll,
-  wheelSpin:new Float32Array(4)
+  wheelSpin:new Float32Array(car.wheelSpin)
 };
 const renderState={
   position:new THREE.Vector3(),

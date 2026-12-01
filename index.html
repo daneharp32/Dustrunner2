@@ -724,9 +724,6 @@ function updateVehicleVisuals() {
   }
 
   const rearCenterLocal=new THREE.Vector3(0,-.22-car.rearHeave,1.08);
-  const axleVisualGroup=new THREE.Group();
-  axleVisualGroup.position.copy(rearCenterLocal);
-  axleVisualGroup.rotation.z=car.rearRoll;
   // The axle beam is positioned separately to keep one continuous solid housing.
   const axleLeft=new THREE.Vector3(-trackHalf*Math.cos(car.rearRoll),-trackHalf*Math.sin(car.rearRoll),0);
   const axleRight=new THREE.Vector3(trackHalf*Math.cos(car.rearRoll),trackHalf*Math.sin(car.rearRoll),0);
@@ -766,10 +763,10 @@ function updateHud() {
   $("speed").textContent=Math.round(mph);
   $("speedUnit").textContent="MPH · "+(car.grounded?"GROUNDED":"AIRBORNE");
   const inch=39.3701;
-  const maxTravel=.30;
+  const maxTravel=frontRest-.27;
   const bars=[["flBar","flVal",car.frontLengths[0]],["frBar","frVal",car.frontLengths[1]]];
   for(const [bar,val,len] of bars) {
-    const compression=clamp((frontRest-len+.13)/maxTravel,0,1);
+    const compression=clamp((frontRest-len)/maxTravel,0,1);
     $(bar).style.width=(compression*100).toFixed(0)+"%";
     $(val).textContent=Math.max(0,(frontRest-len)*inch).toFixed(1)+'"';
   }
@@ -839,7 +836,7 @@ function animate(now) {
   updateHud();
 
   if(now-lastBumpMessage>5200) $("centerMsg").classList.remove("show");
-  if(frameCount%2===0) renderer.render(scene,camera);
+  renderer.render(scene,camera);
   frameCount++;
 }
 window.addEventListener("resize",()=>{

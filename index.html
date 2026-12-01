@@ -704,7 +704,9 @@ function updateVehicleVisuals() {
     wheel.position.copy(hub);
     const speed=car.v.length();
     const steerMax=THREE.MathUtils.lerp(.48,.20,clamp(speed/31,0,1));
-    wheel.rotation.set(car.wheelSpin[i],0,-steerInput*steerMax);
+    const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-steerInput*steerMax);
+    const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[i]);
+    wheel.quaternion.copy(steerQ).multiply(spinQ);
     const top= new THREE.Vector3(side*.50,.10,-.98);
     const lowerHub=hub.clone().add(new THREE.Vector3(-side*.12,.10,0));
     const upperHub=hub.clone().add(new THREE.Vector3(0,.24,0));
@@ -732,8 +734,11 @@ function updateVehicleVisuals() {
   const rightHub=rearCenterLocal.clone().add(axleRight);
   wheelNodes[2].position.copy(leftHub);
   wheelNodes[3].position.copy(rightHub);
-  wheelNodes[2].rotation.set(car.wheelSpin[2],0,0);
-  wheelNodes[3].rotation.set(car.wheelSpin[3],0,0);
+  const rearRollQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),car.rearRoll);
+  const rearSpinL=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[2]);
+  const rearSpinR=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),car.wheelSpin[3]);
+  wheelNodes[2].quaternion.copy(rearRollQ).multiply(rearSpinL);
+  wheelNodes[3].quaternion.copy(rearRollQ).multiply(rearSpinR);
   setBeam(axleBeam,leftHub,rightHub);
   diffHousing.position.copy(rearCenterLocal);
   diffHousing.scale.set(1,1,1.15);

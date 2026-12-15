@@ -471,7 +471,7 @@ for(const batch of [coneInstances,coneBandInstances,coneBaseInstances]) {
 // Flat-pad starting pose is preloaded close to static equilibrium for the
 // truck's mass and spring rates, avoiding a large settling drop at spawn.
 const START_Z=22;
-const START_HEIGHT=.6723;
+const START_HEIGHT=1.152;
 const START_FRONT_LENGTH=.502;
 const START_REAR_HEAVE=.505;
 const FRONT_AXLE_DISTANCE=1.57;
@@ -893,8 +893,8 @@ addLoftedShell(bodywork,[
 // Arches include clearance for the suspension's full compression travel.
 // Wheel centers can rise to y=-.39 front and y=-.42 rear; the raised arch
 // crowns sit above the tire+tread envelope at those limits.
-const frontWheelArch={z:-1.23,y:-.78,radiusZ:.80,radiusY:1.04,flareX:1.26};
-const rearWheelArch={z:1.23,y:-.70,radiusZ:.82,radiusY:.97,flareX:1.31};
+const frontWheelArch={z:-1.23,y:-.78,radiusZ:.80,radiusY:1.04,flareX:1.205};
+const rearWheelArch={z:1.23,y:-.70,radiusZ:.82,radiusY:.97,flareX:1.265};
 const archStartAngle=40*Math.PI/180;
 const archEndAngle=Math.PI-archStartAngle;
 function wheelArchPoint(arch,angle) {
@@ -940,12 +940,14 @@ appendWheelArch(rearQuarter,rearWheelArch);
 rearQuarter.push(["Q",.51,-.34,.60,-.24]);
 
 const centerDoor=[
-  ["M",-.61,-.25],["L",-.59,.19],
-  ["Q",-.55,.31,-.39,.33],
-  ["L",.39,.33],
-  ["Q",.56,.31,.60,.19],
-  ["L",.61,-.25],
-  ["Q",0,-.31,-.61,-.25]
+  // Wider front/rear overlaps close the body seams, while the raised beltline
+  // brings the door skin up to the lower edge of the side glazing.
+  ["M",-.73,-.25],["L",-.70,.27],
+  ["Q",-.65,.39,-.48,.41],
+  ["L",.48,.41],
+  ["Q",.65,.39,.70,.27],
+  ["L",.73,-.25],
+  ["Q",0,-.31,-.73,-.25]
 ];
 for(const side of [-1,1]) {
   // Slightly wider quarter skins step outward from the door skins.
@@ -968,17 +970,26 @@ for(const side of [-1,1]) {
 
   // A subtle straight shoulder crease ties the round arches into the long
   // horizontal body side; all trim is embedded against the body skin.
+  // Three separate shoulder creases follow the actual outer surface of each
+  // panel. A single straight line used to float above the narrower door skin.
   addTubeCurve(bodywork,[
-    [side*1.11,.26,-1.91],
-    [side*1.11,.285,-1.62],
-    [side*1.11,.27,-1.33],
-    [side*1.11,.265,-.82],
-    [side*1.045,.285,-.42],
-    [side*1.045,.285,.40],
-    [side*1.15,.28,.78],
-    [side*1.15,.275,1.68],
-    [side*1.15,.20,1.94]
-  ],.014,bodyAccent,72);
+    [side*1.195,.26,-1.91],
+    [side*1.195,.285,-1.62],
+    [side*1.195,.27,-1.33],
+    [side*1.195,.265,-.82]
+  ],.014,bodyAccent,40);
+  addTubeCurve(bodywork,[
+    [side*1.052,.31,-.48],
+    [side*1.052,.32,-.30],
+    [side*1.052,.32,.20],
+    [side*1.052,.30,.48]
+  ],.012,bodyAccent,24);
+  addTubeCurve(bodywork,[
+    [side*1.255,.28,.78],
+    [side*1.255,.275,1.25],
+    [side*1.255,.245,1.68],
+    [side*1.255,.20,1.94]
+  ],.014,bodyAccent,40);
 
   // A continuous lower rocker closes the gap between the front and rear
   // quarter skins. It sits below the door and remains clear of both tires.
@@ -989,6 +1000,10 @@ for(const side of [-1,1]) {
     ["Q",0,-.30,-.66,-.25]
   ];
   addCurvedSideSkin(bodywork,side,rockerPanel,bodyMat,.91,.12,.035);
+
+  // A continuous cab sill fills the step between the door skin and side glass.
+  // It overlaps both pieces slightly so there is no dark slit below the window.
+  addBox(bodywork,bodyMat,[.34,.11,1.42],[side*.86,.405,0]);
 
   // Door seams, narrow rocker trim and recessed handle sit on the surface.
   addTubeCurve(bodywork,[
@@ -1664,7 +1679,7 @@ function simulate(dt) {
     if(penetration<=0) continue;
     const normal=terrainNormal(point.x,point.z);
     const normalVelocity=pointVelocity(point).dot(normal);
-    const collisionForce=clamp(penetration*52000-normalVelocity*4300,0,28000);
+    const collisionForce=clamp(penetration*42000-normalVelocity*6200,0,22000);
     if(collisionForce<=0) continue;
     chassisContactWorldPoints[i].copy(point);
     chassisContactNormals[i].copy(normal);
@@ -1675,7 +1690,7 @@ function simulate(dt) {
   // Limit the combined chassis impulse to a firm but survivable landing load.
   // This prevents four or more simultaneous contacts from adding up into a
   // huge artificial upward launch.
-  const chassisImpactBudget=car.mass*9.81*2.6;
+  const chassisImpactBudget=car.mass*9.81*2.1;
   const chassisImpactScale=totalChassisContactForce>chassisImpactBudget
     ? chassisImpactBudget/totalChassisContactForce
     : 1;

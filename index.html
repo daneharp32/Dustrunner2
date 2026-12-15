@@ -100,7 +100,7 @@ camera.position.set(0, 5*WORLD_SCALE, 12*WORLD_SCALE);
 
 // Render at a restrained internal resolution on high-DPI devices. This
 // reduces fill-rate and antialiasing cost substantially on Chromebook GPUs.
-const MAX_RENDER_PIXEL_RATIO=0.9;
+const MAX_RENDER_PIXEL_RATIO=0.76;
 const renderPixelRatio=()=>Math.min(window.devicePixelRatio||1,MAX_RENDER_PIXEL_RATIO);
 const renderer = new THREE.WebGLRenderer({ antialias:false, powerPreference:"high-performance" });
 renderer.setPixelRatio(renderPixelRatio());
@@ -124,7 +124,7 @@ sun.shadow.camera.bottom = -243;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
-const DUST_COUNT=120;
+const DUST_COUNT=96;
 const dustPositions=new Float32Array(DUST_COUNT*3);
 const dustVelocities=new Float32Array(DUST_COUNT*3);
 const dustAges=new Float32Array(DUST_COUNT);
@@ -334,7 +334,7 @@ groundBase.receiveShadow=true;
 scene.add(groundBase);
 
 function buildTrack() {
-  const nx=40, nz=320;
+  const nx=36, nz=288;
   const xMin=-13.2, xMax=13.2, zMax=42, zMin=-232;
   const positions=[], uvs=[], indices=[];
   for(let j=0;j<=nz;j++) {
@@ -559,6 +559,8 @@ const springMat=new THREE.MeshStandardMaterial({color:0xd18b35,metalness:.5,roug
 const tireMat=new THREE.MeshStandardMaterial({color:0x15191a,roughness:.98});
 const tireTreadMat=new THREE.MeshStandardMaterial({color:0x252a2a,roughness:1});
 const treadBlockGeometry=new THREE.BoxGeometry(.31,.10,.13);
+const wheelSpokeGeometry=new THREE.BoxGeometry(.035,.19,.045);
+const wheelBoltGeometry=new THREE.SphereGeometry(.023,8,6);
 const rimMat=new THREE.MeshStandardMaterial({color:0x8f999d,metalness:.82,roughness:.3});
 const glassMat=new THREE.MeshStandardMaterial({color:0x1a3039,metalness:.28,roughness:.24,transparent:true,opacity:.76,side:THREE.DoubleSide,depthWrite:false});
 const trimMat=new THREE.MeshStandardMaterial({color:0x111719,metalness:.34,roughness:.62});
@@ -659,16 +661,27 @@ function addWheel(parent) {
   beadlock.position.x=.16; node.add(beadlock);
   const hub=new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,.32,20),frameMat);
   hub.rotation.z=Math.PI/2; node.add(hub);
+  // Batch repeated wheel hardware into two draw calls per wheel instead of
+  // creating sixteen separate meshes. This is noticeably lighter on small GPUs.
+  const spokeInstances=new THREE.InstancedMesh(wheelSpokeGeometry,alloyMat,8);
+  const boltInstances=new THREE.InstancedMesh(wheelBoltGeometry,shockMat,8);
+  const detailTransform=new THREE.Object3D();
   for(let i=0;i<8;i++) {
     const a=i*Math.PI/4;
-    const spoke=new THREE.Mesh(new THREE.BoxGeometry(.035,.19,.045),alloyMat);
-    spoke.position.set(.163,Math.cos(a)*.125,Math.sin(a)*.125);
-    spoke.rotation.x=-a;
-    node.add(spoke);
-    const bolt=new THREE.Mesh(new THREE.SphereGeometry(.023,8,6),shockMat);
-    bolt.position.set(.174,Math.cos(a)*.205,Math.sin(a)*.205);
-    node.add(bolt);
+    detailTransform.position.set(.163,Math.cos(a)*.125,Math.sin(a)*.125);
+    detailTransform.rotation.set(-a,0,0);
+    detailTransform.updateMatrix();
+    spokeInstances.setMatrixAt(i,detailTransform.matrix);
+    detailTransform.position.set(.174,Math.cos(a)*.205,Math.sin(a)*.205);
+    detailTransform.rotation.set(0,0,0);
+    detailTransform.updateMatrix();
+    boltInstances.setMatrixAt(i,detailTransform.matrix);
   }
+  spokeInstances.instanceMatrix.needsUpdate=true;
+  boltInstances.instanceMatrix.needsUpdate=true;
+  spokeInstances.castShadow=boltInstances.castShadow=false;
+  spokeInstances.receiveShadow=boltInstances.receiveShadow=false;
+  node.add(spokeInstances,boltInstances);
   return node;
 }
 
@@ -1360,7 +1373,7 @@ function simulate(dt) {
   const up=rotateLocal(upLocal);
   const down=rotateLocal(downLocal);
   const speed=car.v.length();
-  const steerMax=THREE.MathUtils.lerp(.40,.25,smoothstep(0,36,speed));
+  const steerMax=THREE.MathUtils.lerp(.34,.18,smoothstep(0,24,speed));
   const steerAngle=steerInput*steerMax;
   const uprightness=up.dot(worldUp);
   const suspensionAuthority=smoothstep(-0.12,0.38,uprightness);
@@ -1498,9 +1511,9 @@ function simulate(dt) {
     const normalLoad=Math.max(0,s.load);
     // Slightly lower rear grip preserves a drift balance, but both axles
     // now have enough bite to keep the truck on line and catch a slide.
-    // Packed sand: more consistent traction than loose gravel, with a small
-    // rear bias difference so the truck can still rotate when deliberately provoked.
-    const surfaceMu=item.isRear?(handbrake?0.62:1.12):1.13;
+    // Packed sand: a small rear grip advantage keeps the truck settled during
+    // a slide, while the handbrake can still deliberately loosen the rear axle.
+    const surfaceMu=item.isRear?(handbrake?0.62:1.16):1.10;
     const grip=normalLoad*surfaceMu;
     let longForce=0;
 
@@ -1532,15 +1545,15 @@ function simulate(dt) {
       else longForce=-longSpeed*42;
     }
 
-    // Compact-sand tire curve: force builds steadily and predictably through
-    // normal cornering slip, then stays near its peak instead of snapping loose.
-    // The front reaches peak force sooner to give countersteering a reliable bite.
+    // Progressive dirt-tire curve: build cornering force smoothly, reach peak
+    // grip, then fade as the tire is pushed farther sideways. The previous
+    // curve retained 82% grip even at enormous slip angles, feeding snap spins.
     const slipAngle=Math.atan2(lateralSpeed,Math.max(3.0,Math.abs(longSpeed)));
-    const peakSlipAngle=item.isRear?0.145:0.135;
+    const peakSlipAngle=item.isRear?0.17:0.16;
     const normalizedSlip=Math.abs(slipAngle)/peakSlipAngle;
     const lateralResponse=normalizedSlip<=1
       ? normalizedSlip
-      : Math.max(0.82,1-(normalizedSlip-1)*0.12);
+      : Math.max(0.48,1-(normalizedSlip-1)*0.22);
     let lateralForce=-Math.sign(lateralSpeed)*grip*lateralResponse;
 
     const magnitude=Math.hypot(longForce,lateralForce);
@@ -1621,18 +1634,19 @@ function simulate(dt) {
     torqueTotal.addScaledVector(rollAxis,rollTorque);
   }
 
-  // Only damp yaw when the truck is rotating substantially faster than its
-  // current steering input and available lateral grip would reasonably allow.
-  // Normal turn-in and sustained high-speed cornering are left alone.
+  // Strong, continuous yaw stabilization catches a slide before it develops
+  // into a spin. Measure yaw about the truck's own up axis so the correction
+  // remains aligned with the chassis if it is leaning over a bump.
   if(car.grounded && uprightness>0.55) {
-    const yawRate=car.w.dot(worldUp);
-    const forwardSpeed=Math.abs(car.v.dot(rotateLocal(new THREE.Vector3(0,0,-1))));
-    const requestedYawRate=-car.v.dot(rotateLocal(new THREE.Vector3(0,0,-1)))*Math.tan(steerAngle)/2.16;
-    const yawRateLimit=0.78*9.81/Math.max(2.5,forwardSpeed);
+    const vehicleForward=rotateLocal(new THREE.Vector3(0,0,-1));
+    const forwardSpeed=car.v.dot(vehicleForward);
+    const yawRate=car.w.dot(up);
+    const requestedYawRate=-forwardSpeed*Math.tan(steerAngle)/2.16;
+    const yawRateLimit=1.05*9.81/Math.max(3.0,Math.abs(forwardSpeed));
     const targetYawRate=clamp(requestedYawRate,-yawRateLimit,yawRateLimit);
     const yawError=yawRate-targetYawRate;
-    const excessiveYaw=Math.sign(yawError)*Math.max(0,Math.abs(yawError)-0.70);
-    torqueTotal.addScaledVector(worldUp,clamp(-excessiveYaw*700,-1800,1800));
+    const yawCorrection=clamp(-yawError*4200,-10000,10000);
+    torqueTotal.addScaledVector(up,yawCorrection);
   }
 
   const acceleration=forceTotal.clone().multiplyScalar(1/car.mass);
@@ -1669,7 +1683,7 @@ function updateVehicleVisuals() {
     const wheel=wheelNodes[i];
     wheel.position.copy(hub);
     const speed=car.v.length();
-    const steerMax=THREE.MathUtils.lerp(.40,.25,smoothstep(0,36,speed));
+    const steerMax=THREE.MathUtils.lerp(.34,.18,smoothstep(0,24,speed));
     const wheelSteer=ackermannSteer(steerInput*steerMax,side);
     const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-wheelSteer);
     const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),renderState.wheelSpin[i]);

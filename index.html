@@ -1307,6 +1307,11 @@ const chassisContactPoints=[
   new THREE.Vector3(-.85,-.06,-1.60),new THREE.Vector3(.85,-.06,-1.60),
   new THREE.Vector3(-.85,-.08,1.60),new THREE.Vector3(.85,-.08,1.60)
 ];
+// Preallocate contact samples so a multi-point landing can be normalized as
+// one chassis impact instead of stacking a separate large impulse per point.
+const chassisContactWorldPoints=chassisContactPoints.map(()=>new THREE.Vector3());
+const chassisContactNormals=chassisContactPoints.map(()=>new THREE.Vector3());
+const chassisContactLoads=new Float32Array(chassisContactPoints.length);
 function makeTireState(side) {
   return {hub:new THREE.Vector3(),normal:new THREE.Vector3(0,1,0),load:0,ground:0,onGround:false,side,steer:0};
 }
@@ -1602,20 +1607,36 @@ function simulate(dt) {
 
   // Chassis protection uses a progressive, damped bump stop rather than the
   // previous very stiff impact force, which could launch the body back upward.
+  chassisContactLoads.fill(0);
   let hasChassisContact=false;
-  for(const local of chassisContactPoints) {
-    const point=localToWorld(local);
+  let totalChassisContactForce=0;
+  for(let i=0;i<chassisContactPoints.length;i++) {
+    const point=localToWorld(chassisContactPoints[i]);
     const ground=terrainHeight(point.x,point.z);
     const penetration=ground+.10-point.y;
-    if(penetration>0) {
-      const normal=terrainNormal(point.x,point.z);
-      const vn=pointVelocity(point).dot(normal);
-      const collisionForce=clamp(penetration*52000-vn*4300,0,28000);
-      if(collisionForce>0) {
-        hasChassisContact=true;
-        addForceAt(normal.multiplyScalar(collisionForce),point);
-      }
-    }
+    if(penetration<=0) continue;
+    const normal=terrainNormal(point.x,point.z);
+    const normalVelocity=pointVelocity(point).dot(normal);
+    const collisionForce=clamp(penetration*52000-normalVelocity*4300,0,28000);
+    if(collisionForce<=0) continue;
+    chassisContactWorldPoints[i].copy(point);
+    chassisContactNormals[i].copy(normal);
+    chassisContactLoads[i]=collisionForce;
+    totalChassisContactForce+=collisionForce;
+    hasChassisContact=true;
+  }
+  // Limit the combined chassis impulse to a firm but survivable landing load.
+  // This prevents four or more simultaneous contacts from adding up into a
+  // huge artificial upward launch.
+  const chassisImpactBudget=car.mass*9.81*2.6;
+  const chassisImpactScale=totalChassisContactForce>chassisImpactBudget
+    ? chassisImpactBudget/totalChassisContactForce
+    : 1;
+  for(let i=0;i<chassisContactLoads.length;i++) {
+    const appliedForce=chassisContactLoads[i]*chassisImpactScale;
+    if(appliedForce<=0) continue;
+    chassisContactNormals[i].multiplyScalar(appliedForce);
+    addForceAt(chassisContactNormals[i],chassisContactWorldPoints[i]);
   }
 
   if(!car.grounded && !hasChassisContact) {

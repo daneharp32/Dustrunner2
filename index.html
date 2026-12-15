@@ -1470,7 +1470,7 @@ function simulate(dt) {
     const hubVelocity=pointVelocity(hub).add(down.clone().multiplyScalar(car.frontLengthV[i]));
     const normalVelocity=hubVelocity.dot(normal);
     let normalLoad=0;
-    if(penetration>0 && !chassisIsInverted) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,32000);
+    if(penetration>0 && !chassisIsInverted) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,18000);
 
     let springForce=(frontK*(frontRest-length)-frontC*car.frontLengthV[i])*suspensionAuthority;
     // Longer stroke with progressive bump stops: small and medium bumps use
@@ -1483,7 +1483,7 @@ function simulate(dt) {
     // Positive length velocity means the wheel is moving down relative to the chassis.
     const wheelAcceleration=(springForce-normalLoad*Math.max(.4,normal.dot(up)))/frontUnsprungMass;
     if(!chassisIsInverted) {
-      car.frontLengthV[i]+=wheelAcceleration*dt;
+      car.frontLengthV[i]=clamp(car.frontLengthV[i]+wheelAcceleration*dt,-5.0,5.0);
       car.frontLengths[i]+=car.frontLengthV[i]*dt;
     } else {
       car.frontLengthV[i]=0;
@@ -1557,7 +1557,7 @@ function simulate(dt) {
 
   if(!chassisIsInverted) {
     const heaveAcceleration=(totalRearSpring-totalRearUp)/rearAxleMass;
-    car.rearHeaveV+=heaveAcceleration*dt;
+    car.rearHeaveV=clamp(car.rearHeaveV+heaveAcceleration*dt,-4.5,4.5);
     car.rearHeave+=car.rearHeaveV*dt;
   } else {
     car.rearHeaveV=0;

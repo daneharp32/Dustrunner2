@@ -1513,7 +1513,7 @@ function simulate(dt) {
   if(car.rearHeave<.20) { car.rearHeave=.20; car.rearHeaveV=Math.max(0,car.rearHeaveV); }
   if(car.rearHeave>1.05) { car.rearHeave=1.05; car.rearHeaveV=Math.min(0,car.rearHeaveV); }
 
-  rearRollMoment-=car.rearRoll*18000+car.rearRollV*2500;
+  rearRollMoment-=car.rearRoll*18000+car.rearRollV*4000;
   car.rearRollV+=rearRollMoment/rearRollInertia*dt;
   car.rearRoll+=car.rearRollV*dt;
   car.rearRoll=clamp(car.rearRoll,-.34,.34);
@@ -1550,8 +1550,8 @@ function simulate(dt) {
       : 1-smoothstep(7,10,Math.max(0,-forwardSpeed));
     rearLongForce=throttleInput*3300*speedFade;
   } else {
-    frontLongForce=-forwardSpeed*10;
-    rearLongForce=-forwardSpeed*28;
+    frontLongForce=-forwardSpeed*5;
+    rearLongForce=-forwardSpeed*14;
   }
 
   // Each axle observes one combined friction circle, so hard braking or
@@ -1575,10 +1575,12 @@ function simulate(dt) {
     rearLateralForce=0;
   }
 
-  const frontSideComponent=frontLateralForce*Math.cos(steerAngle);
+  // The bicycle model resolves side forces on the chassis lateral axis.
+  // Steering angle is already included in front slip, so this avoids adding
+  // an artificial braking component whenever the front wheels are turned.
+  const frontSideComponent=frontLateralForce;
   forceTotal.addScaledVector(vehicleRight,frontSideComponent+rearLateralForce);
-  forceTotal.addScaledVector(vehicleForward,
-    frontLongForce+rearLongForce-frontLateralForce*Math.sin(steerAngle));
+  forceTotal.addScaledVector(vehicleForward,frontLongForce+rearLongForce);
   const tireYawMoment=-FRONT_AXLE_DISTANCE*frontSideComponent+REAR_AXLE_DISTANCE*rearLateralForce;
   torqueTotal.addScaledVector(up,tireYawMoment);
 
@@ -1654,12 +1656,12 @@ function simulate(dt) {
     // allowing W to check a nose-down rotation during a jump.
     const throttleAir=clamp(throttleInput,0,1);
     const noseDownRate=Math.max(0,-localAngularVelocity.x);
-    const basePitchDamping=170;
-    const throttlePitchDamping=160;
+    const basePitchDamping=260;
+    const throttlePitchDamping=220;
     const pitchCounterTorque=throttleAir*Math.min(300,noseDownRate*120);
     const pitchTorqueLocal=-localAngularVelocity.x*(basePitchDamping+throttleAir*throttlePitchDamping)
       +pitchCounterTorque;
-    const rollTorqueLocal=-localAngularVelocity.z*210;
+    const rollTorqueLocal=-localAngularVelocity.z*260;
     torqueTotal.add(rotateLocal(new THREE.Vector3(pitchTorqueLocal,0,rollTorqueLocal)));
   }
 
@@ -1678,7 +1680,7 @@ function simulate(dt) {
   // after landings without forcing the truck upright while it is in the air.
   if((car.grounded || hasChassisContact) && uprightness>0.35) {
     const pitchError=up.clone().cross(worldUp).dot(vehicleRight);
-    const pitchTorque=clamp(pitchError*12500-localAngularVelocity.x*5200,-14500,14500);
+    const pitchTorque=clamp(pitchError*12500-localAngularVelocity.x*9000,-14500,14500);
     torqueTotal.addScaledVector(vehicleRight,pitchTorque);
 
     const rollAxis=rotateLocal(new THREE.Vector3(0,0,1));

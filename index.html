@@ -536,6 +536,98 @@ const tempV3=new THREE.Vector3();
 function localToWorld(local) {
   return local.clone().applyQuaternion(car.q).add(car.p);
 }
+
+// Suspension inverse kinematics: solve the wheel-travel coordinate that
+// places a tire tangent to the sampled track surface. The wheel is treated
+// as a constrained contact point while the chassis remains fully dynamic.
+function makeWheelIKState() {
+  return {
+    anchor:new THREE.Vector3(),
+    hub:new THREE.Vector3(),
+    normal:new THREE.Vector3(0,1,0),
+    ground:0,
+    length:0,
+    clearance:0,
+    contact:false
+  };
+}
+const frontWheelIKStates=[makeWheelIKState(),makeWheelIKState()];
+const rearWheelIKStates=[makeWheelIKState(),makeWheelIKState()];
+const rearIKBase=new THREE.Vector3();
+const rearIKCenter=new THREE.Vector3();
+const rearIKOffsetLocal=new THREE.Vector3();
+const rearIKOffsetWorld=new THREE.Vector3();
+const rearIKClearances=[0,0];
+
+function solveFrontWheelIK(anchor, currentLength, down, up, out) {
+  let length=clamp(currentLength,.17,1.05);
+  for(let iteration=0;iteration<4;iteration++) {
+    out.hub.copy(anchor).addScaledVector(down,length);
+    out.ground=terrainHeight(out.hub.x,out.hub.z);
+    out.normal.copy(terrainNormal(out.hub.x,out.hub.z));
+    const clearance=out.hub.y-(out.ground+wheelRadius);
+    const slopeProjection=Math.max(.55,out.normal.dot(up));
+    length=clamp(length+clearance/slopeProjection,.17,1.05);
+  }
+  out.length=length;
+  out.hub.copy(anchor).addScaledVector(down,length);
+  out.ground=terrainHeight(out.hub.x,out.hub.z);
+  out.normal.copy(terrainNormal(out.hub.x,out.hub.z));
+  out.clearance=out.hub.y-(out.ground+wheelRadius);
+  out.contact=out.clearance<=.035;
+  return out;
+}
+
+function solveRearAxleIK(down, up, dt) {
+  rearIKBase.copy(localToWorld(rearMount));
+  let targetHeave=car.rearHeave;
+  let targetRoll=car.rearRoll;
+  for(let iteration=0;iteration<5;iteration++) {
+    rearIKCenter.copy(rearIKBase).addScaledVector(down,targetHeave);
+    for(let i=0;i<2;i++) {
+      const side=i===0?-1:1;
+      const state=rearWheelIKStates[i];
+      rearIKOffsetLocal.set(
+        side*trackHalf*Math.cos(targetRoll),
+        side*trackHalf*Math.sin(targetRoll),
+        0
+      );
+      rearIKOffsetWorld.copy(rearIKOffsetLocal).applyQuaternion(car.q);
+      state.hub.copy(rearIKCenter).add(rearIKOffsetWorld);
+      state.ground=terrainHeight(state.hub.x,state.hub.z);
+      state.normal.copy(terrainNormal(state.hub.x,state.hub.z));
+      rearIKClearances[i]=(state.hub.y-(state.ground+wheelRadius))
+        /Math.max(.55,state.normal.dot(up));
+    }
+    const leftClearance=rearIKClearances[0];
+    const rightClearance=rearIKClearances[1];
+    targetHeave=clamp(targetHeave+(leftClearance+rightClearance)*.5,.20,1.05);
+    targetRoll=clamp(targetRoll+(leftClearance-rightClearance)/(2*trackHalf),-.34,.34);
+  }
+  const previousHeave=car.rearHeave;
+  const previousRoll=car.rearRoll;
+  car.rearHeave=targetHeave;
+  car.rearRoll=targetRoll;
+  car.rearHeaveV=clamp((targetHeave-previousHeave)/Math.max(dt,1e-4),-5,5);
+  car.rearRollV=clamp((targetRoll-previousRoll)/Math.max(dt,1e-4),-2.5,2.5);
+
+  rearIKCenter.copy(rearIKBase).addScaledVector(down,car.rearHeave);
+  for(let i=0;i<2;i++) {
+    const side=i===0?-1:1;
+    const state=rearWheelIKStates[i];
+    rearIKOffsetLocal.set(
+      side*trackHalf*Math.cos(car.rearRoll),
+      side*trackHalf*Math.sin(car.rearRoll),
+      0
+    );
+    rearIKOffsetWorld.copy(rearIKOffsetLocal).applyQuaternion(car.q);
+    state.hub.copy(rearIKCenter).add(rearIKOffsetWorld);
+    state.ground=terrainHeight(state.hub.x,state.hub.z);
+    state.normal.copy(terrainNormal(state.hub.x,state.hub.z));
+    state.clearance=state.hub.y-(state.ground+wheelRadius);
+    state.contact=state.clearance<=.035;
+  }
+}
 // Shared scratch vectors avoid short-lived allocations in the hot
 // physics path (wheel contact and chassis collision checks).
 const pointVelocityScratch=new THREE.Vector3();
@@ -1457,72 +1549,72 @@ function simulate(dt) {
   const suspensionAuthority=smoothstep(-0.12,0.38,uprightness);
   const chassisIsInverted=uprightness < -0.18;
 
-  // Independent front corners: each wheel has its own unsprung mass,
-  // suspension travel, spring/damper and tire contact force.
+  // Independent front corners: wheel positions are solved by inverse
+  // kinematics against the track, while spring forces remain on the chassis.
   for(let i=0;i<2;i++) {
     const side=i===0?-1:1;
-    const anchor=localToWorld(frontAnchors[i]);
+    const state=frontWheelIKStates[i];
+    state.anchor.copy(localToWorld(frontAnchors[i]));
+    const previousLength=car.frontLengths[i];
+    if(!chassisIsInverted) {
+      solveFrontWheelIK(state.anchor,previousLength,down,up,state);
+      car.frontLengths[i]=state.length;
+      car.frontLengthV[i]=clamp(
+        (state.length-previousLength)/Math.max(dt,1e-4),-5,5
+      );
+    } else {
+      state.length=previousLength;
+      state.hub.copy(state.anchor).addScaledVector(down,state.length);
+      state.ground=terrainHeight(state.hub.x,state.hub.z);
+      state.normal.copy(terrainNormal(state.hub.x,state.hub.z));
+      state.clearance=state.hub.y-(state.ground+wheelRadius);
+      state.contact=false;
+      car.frontLengthV[i]=0;
+    }
     const length=car.frontLengths[i];
-    const hub=anchor.clone().add(down.clone().multiplyScalar(length));
-    const ground=terrainHeight(hub.x,hub.z);
-    const normal=terrainNormal(hub.x,hub.z);
-    const penetration=ground+wheelRadius-hub.y;
-    const hubVelocity=pointVelocity(hub).add(down.clone().multiplyScalar(car.frontLengthV[i]));
-    const normalVelocity=hubVelocity.dot(normal);
-    let normalLoad=0;
-    if(penetration>0 && !chassisIsInverted) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,18000);
-
     let springForce=(frontK*(frontRest-length)-frontC*car.frontLengthV[i])*suspensionAuthority;
-    // Longer stroke with progressive bump stops: small and medium bumps use
-    // the spring travel first, while the stops engage only near full compression.
     if(length<.17) springForce+=Math.min(11000,(.17-length)*42000);
     if(length>1.05) springForce-=Math.min(5000,(length-1.05)*30000);
     springForce=clamp(springForce,-1500,18000);
-    addForceAt(up.clone().multiplyScalar(springForce),anchor);
+    addForceAt(up.clone().multiplyScalar(springForce),state.anchor);
 
-    // Positive length velocity means the wheel is moving down relative to the chassis.
-    const wheelAcceleration=(springForce-normalLoad*Math.max(.4,normal.dot(up)))/frontUnsprungMass;
-    if(!chassisIsInverted) {
-      car.frontLengthV[i]=clamp(car.frontLengthV[i]+wheelAcceleration*dt,-5.0,5.0);
-      car.frontLengths[i]+=car.frontLengthV[i]*dt;
-    } else {
-      car.frontLengthV[i]=0;
-    }
-    if(car.frontLengths[i]<.17) {
-      car.frontLengths[i]=.17;
-      car.frontLengthV[i]=Math.max(0,car.frontLengthV[i]);
-    }
-    if(car.frontLengths[i]>1.05) {
-      car.frontLengths[i]=1.05;
-      car.frontLengthV[i]=Math.min(0,car.frontLengthV[i]);
-    }
+    // With the hub constrained to the ground, its supporting normal load is
+    // the spring reaction rather than a stiff penalty spring that can inject
+    // energy into the chassis on every contact frame.
+    const normalLoad=state.contact && !chassisIsInverted
+      ? clamp(Math.max(0,springForce)/Math.max(.55,state.normal.dot(up)),0,18000)
+      : 0;
     car.frontForces[i]=springForce;
     car.frontNormalLoads[i]=normalLoad;
     const tireState=frontTireStates[i];
-    tireState.hub.copy(hub);
-    tireState.normal.copy(normal);
+    tireState.hub.copy(state.hub);
+    tireState.normal.copy(state.normal);
     tireState.load=normalLoad;
-    tireState.ground=ground;
+    tireState.ground=state.ground;
     tireState.onGround=normalLoad>0;
     tireState.side=side;
     tireState.steer=steerAngle;
   }
 
-  // Solid rear axle: both hubs share one heave coordinate and one beam roll angle.
+  // Rear axle inverse kinematics solve the shared heave and beam roll so both
+  // rear tires follow the terrain without a spring-mass wheel-hop oscillator.
+  if(!chassisIsInverted) solveRearAxleIK(down,up,dt);
+  else {
+    car.rearHeaveV=0;
+    car.rearRollV=0;
+  }
   const rearMountWorld=localToWorld(rearMount);
   const rearCenter=rearMountWorld.clone().add(down.clone().multiplyScalar(car.rearHeave));
   let totalRearSpring=0;
-  let rearRollMoment=0;
-  let totalRearUp=0;
   for(let i=0;i<2;i++) {
     const side=i===0?-1:1;
-    const axleOffsetLocal=new THREE.Vector3(side*trackHalf*Math.cos(car.rearRoll),side*trackHalf*Math.sin(car.rearRoll),0);
-    const hub=rearCenter.clone().add(rotateLocal(axleOffsetLocal));
+    const state=rearWheelIKStates[i];
+    const hub=state.hub;
     const top=localToWorld(rearTopMounts[i]);
-    const springEnd=rearCenter.clone().add(rotateLocal(new THREE.Vector3(side*.72*Math.cos(car.rearRoll),side*.72*Math.sin(car.rearRoll),0)));
+    const springEnd=rearCenter.clone().add(rotateLocal(
+      new THREE.Vector3(side*.72*Math.cos(car.rearRoll),side*.72*Math.sin(car.rearRoll),0)
+    ));
     const springLength=Math.max(.15,top.clone().sub(springEnd).dot(up));
-    // Copy axle velocity into independent storage before sampling the top
-    // mount. pointVelocity() reuses its own scratch vector on every call.
     axlePointVelocityScratch.copy(pointVelocity(springEnd)).add(
       rotateLocal(new THREE.Vector3(0,-car.rearHeaveV,side*.72*Math.cos(car.rearRoll)*car.rearRollV))
     );
@@ -1534,41 +1626,19 @@ function simulate(dt) {
     totalRearSpring+=springForce;
     addForceAt(up.clone().multiplyScalar(springForce),top);
 
-    const ground=terrainHeight(hub.x,hub.z);
-    const normal=terrainNormal(hub.x,hub.z);
-    const penetration=ground+wheelRadius-hub.y;
-    const hubVelocity=pointVelocity(hub).add(rotateLocal(new THREE.Vector3(0,-car.rearHeaveV,side*trackHalf*Math.cos(car.rearRoll)*car.rearRollV)));
-    const normalVelocity=hubVelocity.dot(normal);
-    let normalLoad=0;
-    if(penetration>0 && !chassisIsInverted) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,18000);
+    const normalLoad=state.contact && !chassisIsInverted
+      ? clamp(Math.max(0,springForce)/Math.max(.55,state.normal.dot(up)),0,18000)
+      : 0;
     car.rearNormalLoads[i]=normalLoad;
-    totalRearUp+=normalLoad*Math.max(.4,normal.dot(up));
-    rearRollMoment+=side*trackHalf*normalLoad*Math.max(.4,normal.dot(up));
-    rearRollMoment-=side*.72*springForce;
     const tireState=rearTireStates[i];
     tireState.hub.copy(hub);
-    tireState.normal.copy(normal);
+    tireState.normal.copy(state.normal);
     tireState.load=normalLoad;
-    tireState.ground=ground;
+    tireState.ground=state.ground;
     tireState.onGround=normalLoad>0;
     tireState.side=side;
     tireState.steer=0;
   }
-
-  if(!chassisIsInverted) {
-    const heaveAcceleration=(totalRearSpring-totalRearUp)/rearAxleMass;
-    car.rearHeaveV=clamp(car.rearHeaveV+heaveAcceleration*dt,-4.5,4.5);
-    car.rearHeave+=car.rearHeaveV*dt;
-  } else {
-    car.rearHeaveV=0;
-  }
-  if(car.rearHeave<.20) { car.rearHeave=.20; car.rearHeaveV=Math.max(0,car.rearHeaveV); }
-  if(car.rearHeave>1.05) { car.rearHeave=1.05; car.rearHeaveV=Math.min(0,car.rearHeaveV); }
-
-  rearRollMoment-=car.rearRoll*18000+car.rearRollV*4000;
-  car.rearRollV+=rearRollMoment/rearRollInertia*dt;
-  car.rearRoll+=car.rearRollV*dt;
-  car.rearRoll=clamp(car.rearRoll,-.34,.34);
   car.grounded=false;
 
   // Tire forces are now calculated per axle rather than as four independent
@@ -1669,38 +1739,16 @@ function simulate(dt) {
   }
   torqueTotal.add(car.w.clone().multiplyScalar(-110));
 
-  // Chassis protection uses a progressive, damped bump stop rather than the
-  // previous very stiff impact force, which could launch the body back upward.
-  chassisContactLoads.fill(0);
+  // Detect possible chassis contact for air-control logic. Actual collision
+  // resolution is a non-restitutive positional projection after integration,
+  // not a penalty spring that can inject another upward bounce.
   let hasChassisContact=false;
-  let totalChassisContactForce=0;
   for(let i=0;i<chassisContactPoints.length;i++) {
     const point=localToWorld(chassisContactPoints[i]);
-    const ground=terrainHeight(point.x,point.z);
-    const penetration=ground+.10-point.y;
-    if(penetration<=0) continue;
-    const normal=terrainNormal(point.x,point.z);
-    const normalVelocity=pointVelocity(point).dot(normal);
-    const collisionForce=clamp(penetration*42000-normalVelocity*6200,0,22000);
-    if(collisionForce<=0) continue;
-    chassisContactWorldPoints[i].copy(point);
-    chassisContactNormals[i].copy(normal);
-    chassisContactLoads[i]=collisionForce;
-    totalChassisContactForce+=collisionForce;
-    hasChassisContact=true;
-  }
-  // Limit the combined chassis impulse to a firm but survivable landing load.
-  // This prevents four or more simultaneous contacts from adding up into a
-  // huge artificial upward launch.
-  const chassisImpactBudget=car.mass*9.81*2.1;
-  const chassisImpactScale=totalChassisContactForce>chassisImpactBudget
-    ? chassisImpactBudget/totalChassisContactForce
-    : 1;
-  for(let i=0;i<chassisContactLoads.length;i++) {
-    const appliedForce=chassisContactLoads[i]*chassisImpactScale;
-    if(appliedForce<=0) continue;
-    chassisContactNormals[i].multiplyScalar(appliedForce);
-    addForceAt(chassisContactNormals[i],chassisContactWorldPoints[i]);
+    if(terrainHeight(point.x,point.z)+.10-point.y>0) {
+      hasChassisContact=true;
+      break;
+    }
   }
 
   if(!car.grounded && !hasChassisContact) {
@@ -1777,6 +1825,23 @@ function simulate(dt) {
     const delta=new THREE.Quaternion().setFromAxisAngle(car.w.clone().normalize(),angularSpeed*dt);
     car.q.premultiply(delta).normalize();
   }
+
+  // Rigid-chassis collision projection: move the body only far enough to
+  // clear the deepest terrain overlap and remove inward velocity. Zero
+  // restitution prevents the chassis from being kicked back into the air.
+  let chassisProjected=false;
+  for(let pass=0;pass<3;pass++) {
+    let deepest=0;
+    for(let i=0;i<chassisContactPoints.length;i++) {
+      const point=localToWorld(chassisContactPoints[i]);
+      const penetration=terrainHeight(point.x,point.z)+.10-point.y;
+      if(penetration>deepest) deepest=penetration;
+    }
+    if(deepest<=.0005) break;
+    car.p.y+=deepest*.88;
+    chassisProjected=true;
+  }
+  if(chassisProjected && car.v.y<0) car.v.y=0;
 
   if(car.p.y < -8 || Math.abs(car.p.x)>100 || car.p.z < -300 || car.p.z>80) resetVehicle();
 }

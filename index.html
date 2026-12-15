@@ -468,21 +468,31 @@ for(const batch of [coneInstances,coneBandInstances,coneBaseInstances]) {
   scene.add(batch);
 }
 
+// Flat-pad starting pose is preloaded close to static equilibrium for the
+// truck's mass and spring rates, avoiding a large settling drop at spawn.
+const START_Z=22;
+const START_HEIGHT=.6723;
+const START_FRONT_LENGTH=.502;
+const START_REAR_HEAVE=.505;
+const FRONT_AXLE_DISTANCE=1.08;
+const REAR_AXLE_DISTANCE=1.08;
+const WHEELBASE=FRONT_AXLE_DISTANCE+REAR_AXLE_DISTANCE;
+
 const car = {
-  p:new THREE.Vector3(0,.6723,22),
+  p:new THREE.Vector3(0,START_HEIGHT,START_Z),
   q:new THREE.Quaternion(),
   v:new THREE.Vector3(),
   w:new THREE.Vector3(),
   mass:920,
-  frontLengths:[.502,.502],
+  frontLengths:[START_FRONT_LENGTH,START_FRONT_LENGTH],
   frontLengthV:[0,0],
   frontForces:[0,0],
   frontNormalLoads:[0,0],
-  rearHeave:.505,
+  rearHeave:START_REAR_HEAVE,
   rearHeaveV:0,
   rearRoll:0,
   rearRollV:0,
-  rearSpringLengths:[.505,.505],
+  rearSpringLengths:[START_REAR_HEAVE,START_REAR_HEAVE],
   rearSpringForces:[0,0],
   rearNormalLoads:[0,0],
   wheelSpin:[0,0,0,0],
@@ -1254,17 +1264,17 @@ window.addEventListener("blur",()=>{for(const k in keys) keys[k]=false; updateCo
 $("resetBtn").addEventListener("click",resetVehicle);
 
 function resetVehicle() {
-  car.p.set(0,terrainHeight(0,22)+1.1523,22);
+  car.p.set(0,START_HEIGHT,START_Z);
   car.q.identity();
   car.v.set(0,0,0);
   car.w.set(0,0,0);
-  car.frontLengths=[.502,.502];
+  car.frontLengths=[START_FRONT_LENGTH,START_FRONT_LENGTH];
   car.frontLengthV=[0,0];
   car.frontForces=[0,0];
   car.frontNormalLoads=[0,0];
-  car.rearHeave=.505; car.rearHeaveV=0;
+  car.rearHeave=START_REAR_HEAVE; car.rearHeaveV=0;
   car.rearRoll=0; car.rearRollV=0;
-  car.rearSpringLengths=[.505,.505];
+  car.rearSpringLengths=[START_REAR_HEAVE,START_REAR_HEAVE];
   car.rearSpringForces=[0,0];
   car.rearNormalLoads=[0,0];
   car.wheelSpin=[0,0,0,0];
@@ -1328,8 +1338,8 @@ const previousRenderState={
 const renderState={
   position:new THREE.Vector3(),
   quaternion:new THREE.Quaternion(),
-  frontLengths:[.502,.502],
-  rearHeave:.505,
+  frontLengths:[START_FRONT_LENGTH,START_FRONT_LENGTH],
+  rearHeave:START_REAR_HEAVE,
   rearRoll:0,
   wheelSpin:[0,0,0,0]
 };
@@ -1364,8 +1374,8 @@ function interpolateRenderState(alpha) {
 function ackermannSteer(baseAngle,side) {
   const magnitude=Math.abs(baseAngle);
   if(magnitude<0.0001) return baseAngle;
-  const wheelbase=2.16;
-  const halfTrack=1.08;
+  const wheelbase=WHEELBASE;
+  const halfTrack=FRONT_AXLE_DISTANCE;
   const turnRadius=wheelbase/Math.tan(magnitude);
   const inside=side*Math.sign(baseAngle)>0;
   const cornerRadius=Math.max(0.45,turnRadius+(inside?-halfTrack:halfTrack));
@@ -1518,9 +1528,9 @@ function simulate(dt) {
 
   const frontGrip=frontLoad*1.06;
   const rearGrip=rearLoad*(handbrake?0.52:1.08);
-  const frontSlipSpeed=(lateralSpeed-1.08*yawRate)*Math.cos(steerAngle)
+  const frontSlipSpeed=(lateralSpeed-FRONT_AXLE_DISTANCE*yawRate)*Math.cos(steerAngle)
     -forwardSpeed*Math.sin(steerAngle);
-  const rearSlipSpeed=lateralSpeed+1.08*yawRate;
+  const rearSlipSpeed=lateralSpeed+REAR_AXLE_DISTANCE*yawRate;
   let frontLateralForce=clamp(-frontSlipSpeed*4300,-frontGrip,frontGrip);
   let rearLateralForce=clamp(-rearSlipSpeed*(handbrake?1750:4600),-rearGrip,rearGrip);
 
@@ -1569,7 +1579,7 @@ function simulate(dt) {
   forceTotal.addScaledVector(vehicleRight,frontSideComponent+rearLateralForce);
   forceTotal.addScaledVector(vehicleForward,
     frontLongForce+rearLongForce-frontLateralForce*Math.sin(steerAngle));
-  const tireYawMoment=-1.08*frontSideComponent+1.08*rearLateralForce;
+  const tireYawMoment=-FRONT_AXLE_DISTANCE*frontSideComponent+REAR_AXLE_DISTANCE*rearLateralForce;
   torqueTotal.addScaledVector(up,tireYawMoment);
 
   // Keep the wheel visuals and dirt feedback tied to local tire motion, but
@@ -1655,7 +1665,7 @@ function simulate(dt) {
 
   // A mild chassis-level yaw-rate controller damps free rotation even when
   // airborne, and follows a capped bicycle-model target while on the ground.
-  const requestedYawRate=-forwardSpeed*Math.tan(steerAngle)/2.16;
+  const requestedYawRate=-forwardSpeed*Math.tan(steerAngle)/WHEELBASE;
   const yawRateLimit=.82*9.81/Math.max(2.5,Math.abs(forwardSpeed));
   const targetYawRate=car.grounded && uprightness>0.25
     ? clamp(requestedYawRate,-yawRateLimit,yawRateLimit)

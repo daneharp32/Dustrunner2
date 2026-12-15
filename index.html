@@ -100,7 +100,7 @@ camera.position.set(0, 5*WORLD_SCALE, 12*WORLD_SCALE);
 
 // Render at a restrained internal resolution on high-DPI devices. This
 // reduces fill-rate and antialiasing cost substantially on Chromebook GPUs.
-const MAX_RENDER_PIXEL_RATIO=0.76;
+const MAX_RENDER_PIXEL_RATIO=0.70;
 const renderPixelRatio=()=>Math.min(window.devicePixelRatio||1,MAX_RENDER_PIXEL_RATIO);
 const renderer = new THREE.WebGLRenderer({ antialias:false, powerPreference:"high-performance" });
 renderer.setPixelRatio(renderPixelRatio());
@@ -124,7 +124,7 @@ sun.shadow.camera.bottom = -243;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
-const DUST_COUNT=96;
+const DUST_COUNT=80;
 const dustPositions=new Float32Array(DUST_COUNT*3);
 const dustVelocities=new Float32Array(DUST_COUNT*3);
 const dustAges=new Float32Array(DUST_COUNT);
@@ -334,7 +334,7 @@ groundBase.receiveShadow=true;
 scene.add(groundBase);
 
 function buildTrack() {
-  const nx=36, nz=288;
+  const nx=32, nz=256;
   const xMin=-13.2, xMax=13.2, zMax=42, zMin=-232;
   const positions=[], uvs=[], indices=[];
   for(let j=0;j<=nz;j++) {
@@ -469,7 +469,7 @@ for(const batch of [coneInstances,coneBandInstances,coneBaseInstances]) {
 }
 
 const car = {
-  p:new THREE.Vector3(0,1.2,22),
+  p:new THREE.Vector3(0,.72,22),
   q:new THREE.Quaternion(),
   v:new THREE.Vector3(),
   w:new THREE.Vector3(),
@@ -503,16 +503,16 @@ const rearTopMounts=[
 ];
 const wheelRadius=.46;
 const frontRest=.62;
-const frontK=11500;
-const frontC=1600;
-const frontUnsprungMass=46;
+const frontK=10500;
+const frontC=1900;
+const frontUnsprungMass=50;
 const rearFreeLength=.65;
-const rearK=11200;
-const rearC=1800;
-const rearAxleMass=118;
-const rearRollInertia=235;
-const tireK=108000;
-const tireC=2900;
+const rearK=9800;
+const rearC=2450;
+const rearAxleMass=130;
+const rearRollInertia=260;
+const tireK=72000;
+const tireC=3900;
 const trackHalf=1.18;
 
 const forceTotal=new THREE.Vector3();
@@ -1254,7 +1254,7 @@ window.addEventListener("blur",()=>{for(const k in keys) keys[k]=false; updateCo
 $("resetBtn").addEventListener("click",resetVehicle);
 
 function resetVehicle() {
-  car.p.set(0,1.2,22);
+  car.p.set(0,terrainHeight(0,22)+wheelRadius+.74,22);
   car.q.identity();
   car.v.set(0,0,0);
   car.w.set(0,0,0);
@@ -1268,6 +1268,11 @@ function resetVehicle() {
   car.rearSpringForces=[0,0];
   car.rearNormalLoads=[0,0];
   car.wheelSpin=[0,0,0,0];
+  car.grounded=false;
+  steerInput=0; steerCommand=0;
+  throttleInput=0; throttleCommand=0;
+  brakeInput=0; handbrake=false;
+  for(const key in keys) keys[key]=false;
   capturePreviousRenderState();
   camYaw=0; camPitch=.38; camDistance=8.8;
   cameraFollowYaw=0;
@@ -1372,9 +1377,15 @@ function simulate(dt) {
 
   const up=rotateLocal(upLocal);
   const down=rotateLocal(downLocal);
-  const speed=car.v.length();
-  const steerMax=THREE.MathUtils.lerp(.34,.18,smoothstep(0,24,speed));
+  const vehicleForward=rotateLocal(new THREE.Vector3(0,0,-1));
+  const vehicleRight=rotateLocal(new THREE.Vector3(1,0,0));
+  const forwardSpeed=car.v.dot(vehicleForward);
+  const lateralSpeed=car.v.dot(vehicleRight);
+  const speed=Math.hypot(forwardSpeed,lateralSpeed);
+  const steerMax=THREE.MathUtils.lerp(.42,.25,smoothstep(0,24,speed));
   const steerAngle=steerInput*steerMax;
+  const localAngularVelocity=car.w.clone().applyQuaternion(car.q.clone().invert());
+  const yawRate=localAngularVelocity.y;
   const uprightness=up.dot(worldUp);
   const suspensionAuthority=smoothstep(-0.12,0.38,uprightness);
   const chassisIsInverted=uprightness < -0.18;
@@ -1397,9 +1408,9 @@ function simulate(dt) {
     let springForce=(frontK*(frontRest-length)-frontC*car.frontLengthV[i])*suspensionAuthority;
     // Longer stroke with progressive bump stops: small and medium bumps use
     // the spring travel first, while the stops engage only near full compression.
-    if(length<.17) springForce+=Math.min(15000,(.17-length)*52000);
-    if(length>1.05) springForce-=Math.min(6500,(length-1.05)*36000);
-    springForce=clamp(springForce,-2000,18500);
+    if(length<.17) springForce+=Math.min(11000,(.17-length)*42000);
+    if(length>1.05) springForce-=Math.min(5000,(length-1.05)*30000);
+    springForce=clamp(springForce,-1500,18000);
     addForceAt(up.clone().multiplyScalar(springForce),anchor);
 
     // Positive length velocity means the wheel is moving down relative to the chassis.
@@ -1450,7 +1461,7 @@ function simulate(dt) {
     );
     const relativeUpVelocity=pointVelocity(top).sub(axlePointVelocityScratch).dot(up);
     let springForce=(rearK*(rearFreeLength-springLength)-rearC*relativeUpVelocity)*suspensionAuthority;
-    springForce=clamp(springForce,-1800,22000);
+    springForce=clamp(springForce,-1500,19000);
     car.rearSpringLengths[i]=springLength;
     car.rearSpringForces[i]=springForce;
     totalRearSpring+=springForce;
@@ -1493,105 +1504,104 @@ function simulate(dt) {
   car.rearRoll=clamp(car.rearRoll,-.34,.34);
   car.grounded=false;
 
-  // Loose-gravel tire model. Front tires retain a little more lateral bite
-  // than the rear, while both axles build force progressively as slip grows.
-  // This gives the truck a readable slide instead of an abrupt grip/no-grip switch.
+  // Tire forces are now calculated per axle rather than as four independent
+  // contact-point torques. This avoids tiny asymmetric wheel forces spinning
+  // the chassis at rest and gives the front/rear axles predictable balance.
+  const frontLoad=Math.max(0,frontTireStates[0].load)+Math.max(0,frontTireStates[1].load);
+  const rearLoad=Math.max(0,rearTireStates[0].load)+Math.max(0,rearTireStates[1].load);
+  car.grounded=(frontLoad+rearLoad)>450;
+
+  const frontGrip=frontLoad*1.06;
+  const rearGrip=rearLoad*(handbrake?0.52:1.08);
+  const frontSlipSpeed=(lateralSpeed-1.08*yawRate)*Math.cos(steerAngle)
+    -forwardSpeed*Math.sin(steerAngle);
+  const rearSlipSpeed=lateralSpeed+1.08*yawRate;
+  let frontLateralForce=clamp(-frontSlipSpeed*4300,-frontGrip,frontGrip);
+  let rearLateralForce=clamp(-rearSlipSpeed*(handbrake?1750:4600),-rearGrip,rearGrip);
+
+  let frontLongForce=0;
+  let rearLongForce=0;
+  if(handbrake) {
+    if(Math.abs(forwardSpeed)>0.15) {
+      rearLongForce=-Math.sign(forwardSpeed)*Math.min(9000,Math.abs(forwardSpeed)*1700);
+    }
+  } else if(brakeInput && Math.abs(forwardSpeed)>0.85) {
+    const brakeForce=Math.min(9200,Math.abs(forwardSpeed)*1250);
+    frontLongForce=-Math.sign(forwardSpeed)*brakeForce*0.62;
+    rearLongForce=-Math.sign(forwardSpeed)*brakeForce*0.38;
+  } else if(Math.abs(throttleInput)>0.02) {
+    const speedFade=throttleInput>0
+      ? 1-smoothstep(19.5,22.8,Math.max(0,forwardSpeed))
+      : 1-smoothstep(7,10,Math.max(0,-forwardSpeed));
+    rearLongForce=throttleInput*3300*speedFade;
+  } else {
+    frontLongForce=-forwardSpeed*10;
+    rearLongForce=-forwardSpeed*28;
+  }
+
+  // Each axle observes one combined friction circle, so hard braking or
+  // acceleration naturally reduces the grip still available for cornering.
+  const frontForceMagnitude=Math.hypot(frontLongForce,frontLateralForce);
+  if(frontGrip>0 && frontForceMagnitude>frontGrip) {
+    const scale=frontGrip/frontForceMagnitude;
+    frontLongForce*=scale;
+    frontLateralForce*=scale;
+  } else if(frontGrip<=0) {
+    frontLongForce=0;
+    frontLateralForce=0;
+  }
+  const rearForceMagnitude=Math.hypot(rearLongForce,rearLateralForce);
+  if(rearGrip>0 && rearForceMagnitude>rearGrip) {
+    const scale=rearGrip/rearForceMagnitude;
+    rearLongForce*=scale;
+    rearLateralForce*=scale;
+  } else if(rearGrip<=0) {
+    rearLongForce=0;
+    rearLateralForce=0;
+  }
+
+  const frontSideComponent=frontLateralForce*Math.cos(steerAngle);
+  forceTotal.addScaledVector(vehicleRight,frontSideComponent+rearLateralForce);
+  forceTotal.addScaledVector(vehicleForward,
+    frontLongForce+rearLongForce-frontLateralForce*Math.sin(steerAngle));
+  const tireYawMoment=-1.08*frontSideComponent+1.08*rearLateralForce;
+  torqueTotal.addScaledVector(up,tireYawMoment);
+
+  // Keep the wheel visuals and dirt feedback tied to local tire motion, but
+  // do not let four noisy point forces independently twist the chassis.
   for(const item of tireDescriptors) {
-    const s=item.isRear
+    const state=item.isRear
       ? rearTireStates[item.stateIndex]
       : frontTireStates[item.stateIndex];
-    const steer=item.isRear?0:ackermannSteer(s.steer,s.side);
-    const forward=rotateLocal(new THREE.Vector3(Math.sin(steer),0,-Math.cos(steer))).normalize();
-    const right=rotateLocal(new THREE.Vector3(Math.cos(steer),0,Math.sin(steer))).normalize();
-    // Put tire forces at the bottom of the tire, close to the real contact patch.
-    const point=s.hub.clone().add(s.normal.clone().multiplyScalar(-wheelRadius));
-    const velocity=pointVelocity(point);
-    const longSpeed=velocity.dot(forward);
-    const lateralSpeed=velocity.dot(right);
-    const normalLoad=Math.max(0,s.load);
-    // Slightly lower rear grip preserves a drift balance, but both axles
-    // now have enough bite to keep the truck on line and catch a slide.
-    // Packed sand: a small rear grip advantage keeps the truck settled during
-    // a slide, while the handbrake can still deliberately loosen the rear axle.
-    const surfaceMu=item.isRear?(handbrake?0.62:1.16):1.10;
-    const grip=normalLoad*surfaceMu;
-    let longForce=0;
+    const wheelSteer=item.isRear?0:ackermannSteer(steerAngle,state.side);
+    const wheelForward=rotateLocal(new THREE.Vector3(Math.sin(wheelSteer),0,-Math.cos(wheelSteer)));
+    const wheelRight=rotateLocal(new THREE.Vector3(Math.cos(wheelSteer),0,Math.sin(wheelSteer)));
+    const contactPoint=state.hub.clone().add(state.normal.clone().multiplyScalar(-wheelRadius));
+    const wheelVelocity=pointVelocity(contactPoint);
+    const wheelLongSpeed=wheelVelocity.dot(wheelForward);
+    const wheelLateralSpeed=wheelVelocity.dot(wheelRight);
+    car.wheelSpin[item.index]+=wheelLongSpeed/wheelRadius*dt;
 
-    if(item.isRear) {
-      if(brakeInput) {
-        if(Math.abs(longSpeed)>0.85) {
-          longForce=-Math.sign(longSpeed)*Math.min(7200,Math.abs(longSpeed)*1750,grip*0.78);
-        } else {
-          // Once nearly stopped, S transitions smoothly from braking to reverse.
-          longForce=clamp(throttleInput*3000,-grip*0.68,grip*0.68);
-        }
-      } else if(handbrake) {
-        longForce=-Math.sign(longSpeed)*Math.min(7600,Math.abs(longSpeed)*1900);
-      } else if(throttleInput!==0) {
-        // Keep normal throttle demand below the rear axle's full grip budget.
-        // This prevents constant wheelspin from stealing all cornering force.
-        // Increased engine torque for a higher straight-line speed. The tire
-        // grip circle still limits how much of this force can reach the ground.
-        const highSpeedFade=1-smoothstep(46,62,Math.abs(longSpeed));
-        const steeringPower=1-0.30*Math.abs(steerInput);
-        const tractionLimit=grip*(0.74-0.18*Math.abs(steerInput));
-        const requestedDriveForce=throttleInput*2850*highSpeedFade*steeringPower;
-        longForce=clamp(requestedDriveForce,-tractionLimit,tractionLimit);
-      } else {
-        longForce=-longSpeed*72;
-      }
-    } else {
-      if(brakeInput) longForce=-Math.sign(longSpeed)*Math.min(3200,Math.abs(longSpeed)*1400,grip*0.78);
-      else longForce=-longSpeed*42;
-    }
-
-    // Progressive dirt-tire curve: build cornering force smoothly, reach peak
-    // grip, then fade as the tire is pushed farther sideways. The previous
-    // curve retained 82% grip even at enormous slip angles, feeding snap spins.
-    const slipAngle=Math.atan2(lateralSpeed,Math.max(3.0,Math.abs(longSpeed)));
-    const peakSlipAngle=item.isRear?0.17:0.16;
-    const normalizedSlip=Math.abs(slipAngle)/peakSlipAngle;
-    const lateralResponse=normalizedSlip<=1
-      ? normalizedSlip
-      : Math.max(0.48,1-(normalizedSlip-1)*0.22);
-    let lateralForce=-Math.sign(lateralSpeed)*grip*lateralResponse;
-
-    const magnitude=Math.hypot(longForce,lateralForce);
-    if(magnitude>grip && magnitude>0) {
-      const scale=grip/magnitude;
-      longForce*=scale;
-      lateralForce*=scale;
-    }
-    const tireForce=forward.multiplyScalar(longForce).add(right.multiplyScalar(lateralForce));
-    if(normalLoad>0) addForceAt(tireForce,point);
-    if(s.onGround && normalLoad>150) car.grounded=true;
-    car.wheelSpin[item.index]+=longSpeed/wheelRadius*dt;
-
-    // Loose dirt is kicked up when a loaded tire is scrubbing sideways or
-    // the driven rear tires are working hard. The dust also makes grip loss readable.
-    const slideAmount=Math.abs(lateralSpeed)+(item.isRear?Math.max(0,throttleInput)*0.7:0);
-    if(normalLoad>250 && speed>3.5 && slideAmount>4.0 &&
-       Math.random()<clamp((slideAmount-3.6)*0.14,0.04,0.42)) {
-      const dustDirection=right.clone().multiplyScalar(-Math.sign(lateralSpeed||1))
-        .add(forward.clone().multiplyScalar(-Math.sign(longSpeed)*0.18)).normalize();
-      emitDust(point,dustDirection,slideAmount);
+    const slideAmount=Math.abs(wheelLateralSpeed)
+      +(item.isRear?Math.max(0,throttleInput)*0.6:0);
+    if(state.load>250 && speed>3.5 && slideAmount>3.8 &&
+       Math.random()<clamp((slideAmount-3.4)*0.12,0.035,0.30)) {
+      const dustDirection=wheelRight.clone().multiplyScalar(-Math.sign(wheelLateralSpeed||1))
+        .add(wheelForward.clone().multiplyScalar(-Math.sign(wheelLongSpeed)*0.15)).normalize();
+      emitDust(contactPoint,dustDirection,slideAmount);
     }
   }
 
-  // Aerodynamic drag and moderate downforce. The downforce rises with
-  // horizontal speed so the truck stays planted during fast cornering.
-  forceTotal.add(car.v.clone().multiplyScalar(-.21*speed));
-  const groundSpeed=Math.hypot(car.v.x,car.v.z);
+  // Moderate speed-dependent aerodynamic drag and downforce.
+  forceTotal.add(car.v.clone().multiplyScalar(-.14*speed));
   if(car.grounded) {
-    const downforce=Math.min(4200,groundSpeed*groundSpeed*2.0);
+    const downforce=Math.min(3000,speed*speed*1.25);
     forceTotal.addScaledVector(worldUp,-downforce);
   }
-  torqueTotal.add(car.w.clone().multiplyScalar(-78));
+  torqueTotal.add(car.w.clone().multiplyScalar(-110));
 
-  // Chassis underside collision / bump-stop protection.
-  // Contact samples cover the underside, roof/cage and side rails. When the
-  // vehicle rolls over, the actual upper body can now support it instead of
-  // allowing hidden underside points to push it through the ground.
+  // Chassis protection uses a progressive, damped bump stop rather than the
+  // previous very stiff impact force, which could launch the body back upward.
   let hasChassisContact=false;
   for(const local of chassisContactPoints) {
     const point=localToWorld(local);
@@ -1600,7 +1610,7 @@ function simulate(dt) {
     if(penetration>0) {
       const normal=terrainNormal(point.x,point.z);
       const vn=pointVelocity(point).dot(normal);
-      const collisionForce=clamp(penetration*82000-vn*6200,0,42000);
+      const collisionForce=clamp(penetration*52000-vn*4300,0,28000);
       if(collisionForce>0) {
         hasChassisContact=true;
         addForceAt(normal.multiplyScalar(collisionForce),point);
@@ -1608,45 +1618,42 @@ function simulate(dt) {
     }
   }
 
-  // Gentle airborne pitch control. Throttle adds a little extra damping only
-  // against nose-down rotation, so holding W checks a forward rotation without
-  // locking the truck in place or interfering with normal ground handling.
   if(!car.grounded && !hasChassisContact) {
-    const localAngularVelocity=car.w.clone().applyQuaternion(car.q.clone().invert());
+    // Air control is deliberately gentle: damp unwanted tumbling while still
+    // allowing W to check a nose-down rotation during a jump.
     const throttleAir=clamp(throttleInput,0,1);
     const noseDownRate=Math.max(0,-localAngularVelocity.x);
-    const basePitchDamping=45;
-    const throttlePitchDamping=throttleAir*175;
-    const pitchCounterTorque=throttleAir*Math.min(230,noseDownRate*115);
-    const pitchTorqueLocal=-localAngularVelocity.x*(basePitchDamping+throttlePitchDamping)
+    const basePitchDamping=170;
+    const throttlePitchDamping=160;
+    const pitchCounterTorque=throttleAir*Math.min(300,noseDownRate*120);
+    const pitchTorqueLocal=-localAngularVelocity.x*(basePitchDamping+throttleAir*throttlePitchDamping)
       +pitchCounterTorque;
-    torqueTotal.add(rotateLocal(new THREE.Vector3(pitchTorqueLocal,0,0)));
+    const rollTorqueLocal=-localAngularVelocity.z*210;
+    torqueTotal.add(rotateLocal(new THREE.Vector3(pitchTorqueLocal,0,rollTorqueLocal)));
   }
 
-  // Dedicated roll control resists tipping without steering the chassis.
-  // It acts around the truck's longitudinal axis only, so it does not oppose
-  // normal yaw/turn-in the way the previous velocity-alignment controller did.
-  if((car.grounded || hasChassisContact) && uprightness>0.20) {
+  // A mild chassis-level yaw-rate controller damps free rotation even when
+  // airborne, and follows a capped bicycle-model target while on the ground.
+  const requestedYawRate=-forwardSpeed*Math.tan(steerAngle)/2.16;
+  const yawRateLimit=.82*9.81/Math.max(2.5,Math.abs(forwardSpeed));
+  const targetYawRate=car.grounded && uprightness>0.25
+    ? clamp(requestedYawRate,-yawRateLimit,yawRateLimit)
+    : 0;
+  const yawGain=car.grounded?2800:1800;
+  const yawCorrection=clamp((targetYawRate-yawRate)*yawGain,-7600,7600);
+  torqueTotal.addScaledVector(up,yawCorrection);
+
+  // Gentle pitch and roll self-centering removes repeated body oscillation
+  // after landings without forcing the truck upright while it is in the air.
+  if((car.grounded || hasChassisContact) && uprightness>0.35) {
+    const pitchError=up.clone().cross(worldUp).dot(vehicleRight);
+    const pitchTorque=clamp(pitchError*12500-localAngularVelocity.x*5200,-14500,14500);
+    torqueTotal.addScaledVector(vehicleRight,pitchTorque);
+
     const rollAxis=rotateLocal(new THREE.Vector3(0,0,1));
-    const localAngularVelocity=car.w.clone().applyQuaternion(car.q.clone().invert());
     const rollError=up.clone().cross(worldUp).dot(rollAxis);
-    const rollTorque=clamp(rollError*54000-localAngularVelocity.z*16000,-36000,36000);
+    const rollTorque=clamp(rollError*38000-localAngularVelocity.z*10500,-26000,26000);
     torqueTotal.addScaledVector(rollAxis,rollTorque);
-  }
-
-  // Strong, continuous yaw stabilization catches a slide before it develops
-  // into a spin. Measure yaw about the truck's own up axis so the correction
-  // remains aligned with the chassis if it is leaning over a bump.
-  if(car.grounded && uprightness>0.55) {
-    const vehicleForward=rotateLocal(new THREE.Vector3(0,0,-1));
-    const forwardSpeed=car.v.dot(vehicleForward);
-    const yawRate=car.w.dot(up);
-    const requestedYawRate=-forwardSpeed*Math.tan(steerAngle)/2.16;
-    const yawRateLimit=1.05*9.81/Math.max(3.0,Math.abs(forwardSpeed));
-    const targetYawRate=clamp(requestedYawRate,-yawRateLimit,yawRateLimit);
-    const yawError=yawRate-targetYawRate;
-    const yawCorrection=clamp(-yawError*4200,-10000,10000);
-    torqueTotal.addScaledVector(up,yawCorrection);
   }
 
   const acceleration=forceTotal.clone().multiplyScalar(1/car.mass);
@@ -1656,9 +1663,9 @@ function simulate(dt) {
   const inverse=car.q.clone().invert();
   const localTorque=torqueTotal.clone().applyQuaternion(inverse);
   const localAngularAcceleration=new THREE.Vector3(
-    localTorque.x/520,
-    localTorque.y/1400,
-    localTorque.z/2200
+    localTorque.x/720,
+    localTorque.y/1850,
+    localTorque.z/2600
   );
   const worldAngularAcceleration=localAngularAcceleration.applyQuaternion(car.q);
   car.w.addScaledVector(worldAngularAcceleration,dt);
@@ -1683,7 +1690,7 @@ function updateVehicleVisuals() {
     const wheel=wheelNodes[i];
     wheel.position.copy(hub);
     const speed=car.v.length();
-    const steerMax=THREE.MathUtils.lerp(.34,.18,smoothstep(0,24,speed));
+    const steerMax=THREE.MathUtils.lerp(.42,.25,smoothstep(0,24,speed));
     const wheelSteer=ackermannSteer(steerInput*steerMax,side);
     const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-wheelSteer);
     const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),renderState.wheelSpin[i]);

@@ -469,20 +469,20 @@ for(const batch of [coneInstances,coneBandInstances,coneBaseInstances]) {
 }
 
 const car = {
-  p:new THREE.Vector3(0,.72,22),
+  p:new THREE.Vector3(0,.6723,22),
   q:new THREE.Quaternion(),
   v:new THREE.Vector3(),
   w:new THREE.Vector3(),
   mass:920,
-  frontLengths:[.52,.52],
+  frontLengths:[.502,.502],
   frontLengthV:[0,0],
   frontForces:[0,0],
   frontNormalLoads:[0,0],
-  rearHeave:.52,
+  rearHeave:.505,
   rearHeaveV:0,
   rearRoll:0,
   rearRollV:0,
-  rearSpringLengths:[.52,.52],
+  rearSpringLengths:[.505,.505],
   rearSpringForces:[0,0],
   rearNormalLoads:[0,0],
   wheelSpin:[0,0,0,0],
@@ -503,12 +503,12 @@ const rearTopMounts=[
 ];
 const wheelRadius=.46;
 const frontRest=.62;
-const frontK=10500;
-const frontC=1900;
+const frontK=18000;
+const frontC=2200;
 const frontUnsprungMass=50;
 const rearFreeLength=.65;
-const rearK=9800;
-const rearC=2450;
+const rearK=16500;
+const rearC=2400;
 const rearAxleMass=130;
 const rearRollInertia=260;
 const tireK=72000;
@@ -1254,17 +1254,17 @@ window.addEventListener("blur",()=>{for(const k in keys) keys[k]=false; updateCo
 $("resetBtn").addEventListener("click",resetVehicle);
 
 function resetVehicle() {
-  car.p.set(0,terrainHeight(0,22)+wheelRadius+.74,22);
+  car.p.set(0,terrainHeight(0,22)+1.1523,22);
   car.q.identity();
   car.v.set(0,0,0);
   car.w.set(0,0,0);
-  car.frontLengths=[.52,.52];
+  car.frontLengths=[.502,.502];
   car.frontLengthV=[0,0];
   car.frontForces=[0,0];
   car.frontNormalLoads=[0,0];
-  car.rearHeave=.52; car.rearHeaveV=0;
+  car.rearHeave=.505; car.rearHeaveV=0;
   car.rearRoll=0; car.rearRollV=0;
-  car.rearSpringLengths=[.52,.52];
+  car.rearSpringLengths=[.505,.505];
   car.rearSpringForces=[0,0];
   car.rearNormalLoads=[0,0];
   car.wheelSpin=[0,0,0,0];
@@ -1328,8 +1328,8 @@ const previousRenderState={
 const renderState={
   position:new THREE.Vector3(),
   quaternion:new THREE.Quaternion(),
-  frontLengths:[.52,.52],
-  rearHeave:.52,
+  frontLengths:[.502,.502],
+  rearHeave:.505,
   rearRoll:0,
   wheelSpin:[0,0,0,0]
 };

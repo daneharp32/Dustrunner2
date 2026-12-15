@@ -1339,14 +1339,16 @@ const tireDescriptors=[
   {stateIndex:1,index:3,isRear:true}
 ];
 const chassisContactPoints=[
-  new THREE.Vector3(-.75,-.37,-1.08),new THREE.Vector3(.75,-.37,-1.08),
-  new THREE.Vector3(-.75,-.37,1.08),new THREE.Vector3(.75,-.37,1.08),
-  new THREE.Vector3(-.68,.98,-.62),new THREE.Vector3(.68,.98,-.62),
-  new THREE.Vector3(-.68,.98,.62),new THREE.Vector3(.68,.98,.62),
-  new THREE.Vector3(-.88,.12,-.86),new THREE.Vector3(.88,.12,-.86),
-  new THREE.Vector3(-.88,.68,-.72),new THREE.Vector3(.88,.68,-.72),
-  new THREE.Vector3(-.85,-.06,-1.60),new THREE.Vector3(.85,-.06,-1.60),
-  new THREE.Vector3(-.85,-.08,1.60),new THREE.Vector3(.85,-.08,1.60)
+  // Front/rear bumpers, main floor, cab roof rails and outer side sills now
+  // follow the stretched body and the relocated 2.76-unit wheelbase.
+  new THREE.Vector3(-.78,-.37,-1.38),new THREE.Vector3(.78,-.37,-1.38),
+  new THREE.Vector3(-.78,-.37,1.38),new THREE.Vector3(.78,-.37,1.38),
+  new THREE.Vector3(-.70,.98,-.79),new THREE.Vector3(.70,.98,-.79),
+  new THREE.Vector3(-.70,.98,.79),new THREE.Vector3(.70,.98,.79),
+  new THREE.Vector3(-.91,.12,-1.10),new THREE.Vector3(.91,.12,-1.10),
+  new THREE.Vector3(-.91,.68,-.92),new THREE.Vector3(.91,.68,-.92),
+  new THREE.Vector3(-.88,-.06,-2.05),new THREE.Vector3(.88,-.06,-2.05),
+  new THREE.Vector3(-.88,-.08,2.05),new THREE.Vector3(.88,-.08,2.05)
 ];
 // Preallocate contact samples so a multi-point landing can be normalized as
 // one chassis impact instead of stacking a separate large impulse per point.

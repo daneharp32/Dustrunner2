@@ -557,7 +557,13 @@ const rearIKBase=new THREE.Vector3();
 const rearIKCenter=new THREE.Vector3();
 const rearIKOffsetLocal=new THREE.Vector3();
 const rearIKOffsetWorld=new THREE.Vector3();
+const rearIKTopScratch=new THREE.Vector3();
+const rearIKSpringEndScratch=new THREE.Vector3();
+const rearIKSpringOffsetLocal=new THREE.Vector3();
+const rearIKSpringOffsetWorld=new THREE.Vector3();
+const rearIKLengthScratch=new THREE.Vector3();
 const rearIKClearances=[0,0];
+const chassisProjectionPointScratch=new THREE.Vector3();
 
 function solveFrontWheelIK(anchor, currentLength, down, up, out) {
   let length=clamp(currentLength,.17,1.05);
@@ -600,11 +606,15 @@ function solveRearAxleIK(down, up, dt) {
       state.hub.copy(rearIKCenter).add(rearIKOffsetWorld);
       state.ground=terrainHeight(state.hub.x,state.hub.z);
       state.normal.copy(terrainNormal(state.hub.x,state.hub.z));
-      const top=localToWorld(rearTopMounts[i]);
-      const springEnd=rearIKCenter.clone().add(rotateLocal(
-        new THREE.Vector3(side*.72*Math.cos(targetRoll),side*.72*Math.sin(targetRoll),0)
-      ));
-      const springLength=Math.max(.15,top.clone().sub(springEnd).dot(up));
+      rearIKTopScratch.copy(rearTopMounts[i]).applyQuaternion(car.q).add(car.p);
+      rearIKSpringOffsetLocal.set(
+        side*.72*Math.cos(targetRoll),side*.72*Math.sin(targetRoll),0
+      );
+      rearIKSpringOffsetWorld.copy(rearIKSpringOffsetLocal).applyQuaternion(car.q);
+      rearIKSpringEndScratch.copy(rearIKCenter).add(rearIKSpringOffsetWorld);
+      const springLength=Math.max(
+        .15,rearIKLengthScratch.subVectors(rearIKTopScratch,rearIKSpringEndScratch).dot(up)
+      );
       const estimatedSpringLoad=Math.max(0,rearK*(rearFreeLength-springLength));
       const tireDeflection=clamp(estimatedSpringLoad/tireK,0,.075);
       rearIKClearances[i]=(state.hub.y-(state.ground+wheelRadius-tireDeflection))
@@ -635,11 +645,15 @@ function solveRearAxleIK(down, up, dt) {
     state.hub.copy(rearIKCenter).add(rearIKOffsetWorld);
     state.ground=terrainHeight(state.hub.x,state.hub.z);
     state.normal.copy(terrainNormal(state.hub.x,state.hub.z));
-    const top=localToWorld(rearTopMounts[i]);
-    const springEnd=rearIKCenter.clone().add(rotateLocal(
-      new THREE.Vector3(side*.72*Math.cos(car.rearRoll),side*.72*Math.sin(car.rearRoll),0)
-    ));
-    const springLength=Math.max(.15,top.clone().sub(springEnd).dot(up));
+    rearIKTopScratch.copy(rearTopMounts[i]).applyQuaternion(car.q).add(car.p);
+    rearIKSpringOffsetLocal.set(
+      side*.72*Math.cos(car.rearRoll),side*.72*Math.sin(car.rearRoll),0
+    );
+    rearIKSpringOffsetWorld.copy(rearIKSpringOffsetLocal).applyQuaternion(car.q);
+    rearIKSpringEndScratch.copy(rearIKCenter).add(rearIKSpringOffsetWorld);
+    const springLength=Math.max(
+      .15,rearIKLengthScratch.subVectors(rearIKTopScratch,rearIKSpringEndScratch).dot(up)
+    );
     const estimatedSpringLoad=Math.max(0,rearK*(rearFreeLength-springLength));
     const tireDeflection=clamp(estimatedSpringLoad/tireK,0,.075);
     state.clearance=state.hub.y-(state.ground+wheelRadius-tireDeflection);
@@ -1762,7 +1776,8 @@ function simulate(dt) {
   // not a penalty spring that can inject another upward bounce.
   let hasChassisContact=false;
   for(let i=0;i<chassisContactPoints.length;i++) {
-    const point=localToWorld(chassisContactPoints[i]);
+    const point=chassisProjectionPointScratch.copy(chassisContactPoints[i])
+      .applyQuaternion(car.q).add(car.p);
     if(terrainHeight(point.x,point.z)+.10-point.y>0) {
       hasChassisContact=true;
       break;
@@ -1851,7 +1866,8 @@ function simulate(dt) {
   for(let pass=0;pass<3;pass++) {
     let deepest=0;
     for(let i=0;i<chassisContactPoints.length;i++) {
-      const point=localToWorld(chassisContactPoints[i]);
+      const point=chassisProjectionPointScratch.copy(chassisContactPoints[i])
+        .applyQuaternion(car.q).add(car.p);
       const penetration=terrainHeight(point.x,point.z)+.10-point.y;
       if(penetration>deepest) deepest=penetration;
     }

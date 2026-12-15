@@ -893,8 +893,8 @@ addLoftedShell(bodywork,[
 // Arches include clearance for the suspension's full compression travel.
 // Wheel centers can rise to y=-.39 front and y=-.42 rear; the raised arch
 // crowns sit above the tire+tread envelope at those limits.
-const frontWheelArch={z:-1.08,y:-.78,radiusZ:.80,radiusY:1.04,flareX:1.15};
-const rearWheelArch={z:1.08,y:-.70,radiusZ:.82,radiusY:.97,flareX:1.19};
+const frontWheelArch={z:-1.08,y:-.78,radiusZ:.80,radiusY:1.04,flareX:1.26};
+const rearWheelArch={z:1.08,y:-.70,radiusZ:.82,radiusY:.97,flareX:1.31};
 const archStartAngle=40*Math.PI/180;
 const archEndAngle=Math.PI-archStartAngle;
 function wheelArchPoint(arch,angle) {
@@ -950,9 +950,9 @@ const centerDoor=[
 for(const side of [-1,1]) {
   // Slightly wider quarter skins step outward from the door skins.
   // The bevel rounds that step into a subtle, body-colored fender flare.
-  addCurvedSideSkin(bodywork,side,frontQuarter,bodyMat,.96,.15,.055);
+  addCurvedSideSkin(bodywork,side,frontQuarter,bodyMat,.98,.22,.055);
   addCurvedSideSkin(bodywork,side,centerDoor,bodyMat,.94,.105,.035);
-  addCurvedSideSkin(bodywork,side,rearQuarter,bodyMat,1.00,.15,.055);
+  addCurvedSideSkin(bodywork,side,rearQuarter,bodyMat,1.02,.24,.055);
 
   // A slim rolled edge follows only the raised upper arch, rather than
   // forming a dark half-ring that visually hangs down over each tire.
@@ -1348,7 +1348,9 @@ const chassisContactPoints=[
   new THREE.Vector3(-.91,.12,-1.10),new THREE.Vector3(.91,.12,-1.10),
   new THREE.Vector3(-.91,.68,-.92),new THREE.Vector3(.91,.68,-.92),
   new THREE.Vector3(-.88,-.06,-2.05),new THREE.Vector3(.88,-.06,-2.05),
-  new THREE.Vector3(-.88,-.08,2.05),new THREE.Vector3(.88,-.08,2.05)
+  new THREE.Vector3(-.88,-.08,2.05),new THREE.Vector3(.88,-.08,2.05),
+  new THREE.Vector3(-.76,-.20,-2.62),new THREE.Vector3(.76,-.20,-2.62),
+  new THREE.Vector3(-.76,-.17,2.54),new THREE.Vector3(.76,-.17,2.54)
 ];
 // Preallocate contact samples so a multi-point landing can be normalized as
 // one chassis impact instead of stacking a separate large impulse per point.

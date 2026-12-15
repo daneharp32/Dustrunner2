@@ -1540,7 +1540,7 @@ function simulate(dt) {
     const hubVelocity=pointVelocity(hub).add(rotateLocal(new THREE.Vector3(0,-car.rearHeaveV,side*trackHalf*Math.cos(car.rearRoll)*car.rearRollV)));
     const normalVelocity=hubVelocity.dot(normal);
     let normalLoad=0;
-    if(penetration>0 && !chassisIsInverted) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,32000);
+    if(penetration>0 && !chassisIsInverted) normalLoad=clamp(tireK*penetration-tireC*normalVelocity,0,18000);
     car.rearNormalLoads[i]=normalLoad;
     totalRearUp+=normalLoad*Math.max(.4,normal.dot(up));
     rearRollMoment+=side*trackHalf*normalLoad*Math.max(.4,normal.dot(up));

@@ -473,7 +473,7 @@ for(const batch of [coneInstances,coneBandInstances,coneBaseInstances]) {
 // Flat-pad starting pose is preloaded close to static equilibrium for the
 // truck's mass and spring rates, avoiding a large settling drop at spawn.
 const START_Z=22;
-const START_HEIGHT=1.15066;
+const START_HEIGHT=1.1444;
 const START_FRONT_LENGTH=.502;
 const START_REAR_HEAVE=.502;
 const FRONT_AXLE_DISTANCE=1.57;
@@ -565,7 +565,9 @@ function solveFrontWheelIK(anchor, currentLength, down, up, out) {
     out.hub.copy(anchor).addScaledVector(down,length);
     out.ground=terrainHeight(out.hub.x,out.hub.z);
     out.normal.copy(terrainNormal(out.hub.x,out.hub.z));
-    const clearance=out.hub.y-(out.ground+wheelRadius);
+    const estimatedSpringLoad=Math.max(0,frontK*(frontRest-length));
+    const tireDeflection=clamp(estimatedSpringLoad/tireK,0,.075);
+    const clearance=out.hub.y-(out.ground+wheelRadius-tireDeflection);
     const slopeProjection=Math.max(.55,out.normal.dot(up));
     length=clamp(length+clearance/slopeProjection,.17,1.05);
   }
@@ -573,7 +575,9 @@ function solveFrontWheelIK(anchor, currentLength, down, up, out) {
   out.hub.copy(anchor).addScaledVector(down,length);
   out.ground=terrainHeight(out.hub.x,out.hub.z);
   out.normal.copy(terrainNormal(out.hub.x,out.hub.z));
-  out.clearance=out.hub.y-(out.ground+wheelRadius);
+  const estimatedSpringLoad=Math.max(0,frontK*(frontRest-length));
+  const tireDeflection=clamp(estimatedSpringLoad/tireK,0,.075);
+  out.clearance=out.hub.y-(out.ground+wheelRadius-tireDeflection);
   out.contact=out.clearance<=.035;
   return out;
 }
@@ -596,7 +600,14 @@ function solveRearAxleIK(down, up, dt) {
       state.hub.copy(rearIKCenter).add(rearIKOffsetWorld);
       state.ground=terrainHeight(state.hub.x,state.hub.z);
       state.normal.copy(terrainNormal(state.hub.x,state.hub.z));
-      rearIKClearances[i]=(state.hub.y-(state.ground+wheelRadius))
+      const top=localToWorld(rearTopMounts[i]);
+      const springEnd=rearIKCenter.clone().add(rotateLocal(
+        new THREE.Vector3(side*.72*Math.cos(targetRoll),side*.72*Math.sin(targetRoll),0)
+      ));
+      const springLength=Math.max(.15,top.clone().sub(springEnd).dot(up));
+      const estimatedSpringLoad=Math.max(0,rearK*(rearFreeLength-springLength));
+      const tireDeflection=clamp(estimatedSpringLoad/tireK,0,.075);
+      rearIKClearances[i]=(state.hub.y-(state.ground+wheelRadius-tireDeflection))
         /Math.max(.55,state.normal.dot(up));
     }
     const leftClearance=rearIKClearances[0];
@@ -624,7 +635,14 @@ function solveRearAxleIK(down, up, dt) {
     state.hub.copy(rearIKCenter).add(rearIKOffsetWorld);
     state.ground=terrainHeight(state.hub.x,state.hub.z);
     state.normal.copy(terrainNormal(state.hub.x,state.hub.z));
-    state.clearance=state.hub.y-(state.ground+wheelRadius);
+    const top=localToWorld(rearTopMounts[i]);
+    const springEnd=rearIKCenter.clone().add(rotateLocal(
+      new THREE.Vector3(side*.72*Math.cos(car.rearRoll),side*.72*Math.sin(car.rearRoll),0)
+    ));
+    const springLength=Math.max(.15,top.clone().sub(springEnd).dot(up));
+    const estimatedSpringLoad=Math.max(0,rearK*(rearFreeLength-springLength));
+    const tireDeflection=clamp(estimatedSpringLoad/tireK,0,.075);
+    state.clearance=state.hub.y-(state.ground+wheelRadius-tireDeflection);
     state.contact=state.clearance<=.035;
   }
 }

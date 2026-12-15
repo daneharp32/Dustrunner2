@@ -471,9 +471,9 @@ for(const batch of [coneInstances,coneBandInstances,coneBaseInstances]) {
 // Flat-pad starting pose is preloaded close to static equilibrium for the
 // truck's mass and spring rates, avoiding a large settling drop at spawn.
 const START_Z=22;
-const START_HEIGHT=1.152;
+const START_HEIGHT=1.15066;
 const START_FRONT_LENGTH=.502;
-const START_REAR_HEAVE=.505;
+const START_REAR_HEAVE=.502;
 const FRONT_AXLE_DISTANCE=1.57;
 const REAR_AXLE_DISTANCE=1.57;
 const TRACK_HALF_WIDTH=1.08;
@@ -513,13 +513,13 @@ const rearTopMounts=[
   new THREE.Vector3(.66,-.22,REAR_AXLE_DISTANCE)
 ];
 const wheelRadius=.46;
-const frontRest=.62;
+const frontRest=.62735;
 const frontK=18000;
-const frontC=2200;
+const frontC=3400;
 const frontUnsprungMass=50;
-const rearFreeLength=.65;
+const rearFreeLength=.638745;
 const rearK=16500;
-const rearC=2400;
+const rearC=3600;
 const rearAxleMass=130;
 const rearRollInertia=260;
 const tireK=72000;
@@ -1726,17 +1726,18 @@ function simulate(dt) {
   const yawCorrection=clamp((targetYawRate-yawRate)*yawGain,-7600,7600);
   torqueTotal.addScaledVector(up,yawCorrection);
 
-  // Gentle pitch and roll self-centering removes repeated body oscillation
-  // after landings without forcing the truck upright while it is in the air.
-  if((car.grounded || hasChassisContact) && uprightness>0.35) {
-    const pitchError=up.clone().cross(worldUp).dot(vehicleRight);
-    const pitchTorque=clamp(pitchError*12500-localAngularVelocity.x*9000,-14500,14500);
-    torqueTotal.addScaledVector(vehicleRight,pitchTorque);
-
+  // Let the four suspension corners determine the chassis pitch and roll.
+  // A world-leveling spring here fought the track angle and could pump the
+  // nose up and down as front/rear wheels alternately crossed bumps.
+  // Keep only rate damping to stop excess rotation without forcing the body
+  // toward horizontal while it is climbing a ramp or landing on a slope.
+  if(uprightness>0.35) {
+    const onGround=car.grounded || hasChassisContact;
+    const pitchRateDamping=onGround?3200:650;
+    const rollRateDamping=onGround?4200:700;
+    torqueTotal.addScaledVector(vehicleRight,-localAngularVelocity.x*pitchRateDamping);
     const rollAxis=rotateLocal(new THREE.Vector3(0,0,1));
-    const rollError=up.clone().cross(worldUp).dot(rollAxis);
-    const rollTorque=clamp(rollError*38000-localAngularVelocity.z*10500,-26000,26000);
-    torqueTotal.addScaledVector(rollAxis,rollTorque);
+    torqueTotal.addScaledVector(rollAxis,-localAngularVelocity.z*rollRateDamping);
   }
 
   const acceleration=forceTotal.clone().multiplyScalar(1/car.mass);

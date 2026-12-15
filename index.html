@@ -474,8 +474,9 @@ const START_Z=22;
 const START_HEIGHT=.6723;
 const START_FRONT_LENGTH=.502;
 const START_REAR_HEAVE=.505;
-const FRONT_AXLE_DISTANCE=1.08;
-const REAR_AXLE_DISTANCE=1.08;
+const FRONT_AXLE_DISTANCE=1.38;
+const REAR_AXLE_DISTANCE=1.38;
+const TRACK_HALF_WIDTH=1.08;
 const WHEELBASE=FRONT_AXLE_DISTANCE+REAR_AXLE_DISTANCE;
 
 const car = {
@@ -503,13 +504,13 @@ const upLocal=new THREE.Vector3(0,1,0);
 const downLocal=new THREE.Vector3(0,-1,0);
 const worldUp=new THREE.Vector3(0,1,0);
 const frontAnchors=[
-  new THREE.Vector3(-1.08,-.22,-1.08),
-  new THREE.Vector3(1.08,-.22,-1.08)
+  new THREE.Vector3(-1.08,-.22,-FRONT_AXLE_DISTANCE),
+  new THREE.Vector3(1.08,-.22,-FRONT_AXLE_DISTANCE)
 ];
-const rearMount=new THREE.Vector3(0,-.22,1.08);
+const rearMount=new THREE.Vector3(0,-.22,REAR_AXLE_DISTANCE);
 const rearTopMounts=[
-  new THREE.Vector3(-.66,-.22,1.08),
-  new THREE.Vector3(.66,-.22,1.08)
+  new THREE.Vector3(-.66,-.22,REAR_AXLE_DISTANCE),
+  new THREE.Vector3(.66,-.22,REAR_AXLE_DISTANCE)
 ];
 const wheelRadius=.46;
 const frontRest=.62;
@@ -774,6 +775,9 @@ function makeShock(parent) {
 }
 
 const bodywork=new THREE.Group();
+// Stretch the shell longitudinally to suit the longer axle spacing, and
+// widen it slightly so the fender/door skins wrap the tires like a prerunner.
+bodywork.scale.set(1.035,1,1.28);
 vehicleRoot.add(bodywork);
 
 // A cohesive desert-race livery: deep competition red, graphite structure
@@ -868,8 +872,8 @@ function addTubeCurve(parent,points,radius,material,segments=40) {
 // exactly where the suspension expects them; this is a body-only redesign.
 const chassis=addBox(bodywork,frameMat,[1.78,.26,2.92],[0,-.18,.04]);
 const belly=addBox(bodywork,alloyMat,[1.54,.075,2.46],[0,-.35,.02]);
-addTubeBetween(bodywork,frameMat,.055,new THREE.Vector3(-.83,-.28,-1.72),new THREE.Vector3(-.83,-.28,1.70));
-addTubeBetween(bodywork,frameMat,.055,new THREE.Vector3(.83,-.28,-1.72),new THREE.Vector3(.83,-.28,1.70));
+addTubeBetween(bodywork,frameMat,.055,new THREE.Vector3(-.83,-.28,-1.42),new THREE.Vector3(-.83,-.28,1.42));
+addTubeBetween(bodywork,frameMat,.055,new THREE.Vector3(.83,-.28,-1.42),new THREE.Vector3(.83,-.28,1.42));
 
 // Wider, longer front clip with a flatter crown and straight shoulder lines.
 // The widest section sits over the front axle so the hood flows into fenders.
@@ -975,6 +979,16 @@ for(const side of [-1,1]) {
     [side*1.15,.275,1.68],
     [side*1.15,.20,1.94]
   ],.014,bodyAccent,72);
+
+  // A continuous lower rocker closes the gap between the front and rear
+  // quarter skins. It sits below the door and remains clear of both tires.
+  const rockerPanel=[
+    ["M",-.66,-.25],["L",-.61,-.38],
+    ["Q",-.52,-.44,-.34,-.44],["L",.38,-.44],
+    ["Q",.57,-.43,.67,-.31],["L",.66,-.25],
+    ["Q",0,-.30,-.66,-.25]
+  ];
+  addCurvedSideSkin(bodywork,side,rockerPanel,bodyMat,.91,.12,.035);
 
   // Door seams, narrow rocker trim and recessed handle sit on the surface.
   addTubeCurve(bodywork,[
@@ -1135,44 +1149,61 @@ for(let i=0;i<7;i++) {
   bodywork.add(lamp);
 }
 
-// Open rear bed with a full-width floor and continuous rear quarter skins.
+// Open rear prerunner bed with a full-width floor, tailgate and raised
+// bedside rails. The longer shell carries the rear quarter skins into this bed.
 addBox(bodywork,bodyDark,[1.90,.10,1.08],[0,.08,1.28]);
 addBox(bodywork,frameMat,[1.48,.08,.12],[0,.16,.75]);
 addBox(bodywork,bodyMat,[1.92,.36,.10],[0,.18,2.00]);
 addTubeBetween(bodywork,frameMat,.04,
   new THREE.Vector3(-.91,.36,2.04),new THREE.Vector3(.91,.36,2.04));
 for(const side of [-1,1]) {
+  addTubeBetween(bodywork,bodyMat,.055,
+    new THREE.Vector3(side*.91,.14,.68),
+    new THREE.Vector3(side*.91,.34,1.91));
   addTubeBetween(bodywork,frameMat,.035,
-    new THREE.Vector3(side*.91,.34,.66),
-    new THREE.Vector3(side*.91,.31,1.92));
-  addTubeBetween(bodywork,trimMat,.035,
     new THREE.Vector3(side*.88,.12,.69),
     new THREE.Vector3(side*.88,.12,1.84));
+  addTubeBetween(bodywork,bodyAccent,.024,
+    new THREE.Vector3(side*.92,.37,.72),
+    new THREE.Vector3(side*.92,.37,1.82));
 }
 
-// Rear cage is tied to the bed rails and the frame. It remains behind the cab
-// so its geometry doesn't overlap the glass or roof.
+// Integrated rear safety cage: a front hoop just behind the cab, a rear hoop
+// over the tailgate end, longitudinal roof rails and triangulated rear braces.
+const cageFrontZ=.70, cageRearZ=1.70;
+const cageFrontTop=.91, cageRearTop=.80;
 for(const side of [-1,1]) {
-  addTubeBetween(bodywork,frameMat,.048,
-    new THREE.Vector3(side*.66,.15,.58),
-    new THREE.Vector3(side*.78,.82,1.55));
+  addTubeBetween(bodywork,frameMat,.052,
+    new THREE.Vector3(side*.73,.16,cageFrontZ),
+    new THREE.Vector3(side*.73,cageFrontTop,cageFrontZ));
+  addTubeBetween(bodywork,frameMat,.050,
+    new THREE.Vector3(side*.82,.16,cageRearZ),
+    new THREE.Vector3(side*.82,cageRearTop,cageRearZ));
   addTubeBetween(bodywork,frameMat,.044,
-    new THREE.Vector3(side*.78,.82,1.55),
-    new THREE.Vector3(side*.78,.22,1.87));
-  addTubeBetween(bodywork,alloyMat,.030,
-    new THREE.Vector3(side*.66,.20,.77),
-    new THREE.Vector3(-side*.66,.20,.77));
+    new THREE.Vector3(side*.73,cageFrontTop,cageFrontZ),
+    new THREE.Vector3(side*.82,cageRearTop,cageRearZ));
+  addTubeBetween(bodywork,frameMat,.040,
+    new THREE.Vector3(side*.73,.16,cageFrontZ),
+    new THREE.Vector3(side*.82,cageRearTop,cageRearZ));
 }
-addTubeBetween(bodywork,frameMat,.045,
-  new THREE.Vector3(-.78,.82,1.55),new THREE.Vector3(.78,.82,1.55));
+addTubeBetween(bodywork,frameMat,.050,
+  new THREE.Vector3(-.73,cageFrontTop,cageFrontZ),
+  new THREE.Vector3(.73,cageFrontTop,cageFrontZ));
+addTubeBetween(bodywork,frameMat,.050,
+  new THREE.Vector3(-.82,cageRearTop,cageRearZ),
+  new THREE.Vector3(.82,cageRearTop,cageRearZ));
 addTubeBetween(bodywork,frameMat,.040,
-  new THREE.Vector3(-.78,.62,1.87),new THREE.Vector3(.78,.62,1.87));
+  new THREE.Vector3(-.82,.16,cageRearZ),
+  new THREE.Vector3(.82,.80,cageRearZ));
+addTubeBetween(bodywork,frameMat,.040,
+  new THREE.Vector3(.82,.16,cageRearZ),
+  new THREE.Vector3(-.82,.80,cageRearZ));
 
-// Full-size spare uses the exact same tire, tread blocks, beadlock,
- // spokes and hub assembly as the four running wheels; laid flat in the bed.
-const spareWheel=addWheel(bodywork);
+// Keep the spare circular and flat on the bed; it is not part of the stretched
+// body group, so the tire itself does not become oval.
+const spareWheel=addWheel(vehicleRoot);
 spareWheel.rotation.z=Math.PI/2;
-spareWheel.position.set(0,.285,1.30);
+spareWheel.position.set(0,.285,1.30*1.28);
 
 // Small rear bumper and taillights stay within the body envelope.
 addTubeCurve(bodywork,[
@@ -1375,7 +1406,7 @@ function ackermannSteer(baseAngle,side) {
   const magnitude=Math.abs(baseAngle);
   if(magnitude<0.0001) return baseAngle;
   const wheelbase=WHEELBASE;
-  const halfTrack=FRONT_AXLE_DISTANCE;
+  const halfTrack=TRACK_HALF_WIDTH;
   const turnRadius=wheelbase/Math.tan(magnitude);
   const inside=side*Math.sign(baseAngle)>0;
   const cornerRadius=Math.max(0.45,turnRadius+(inside?-halfTrack:halfTrack));
@@ -1597,7 +1628,7 @@ function simulate(dt) {
     const wheelVelocity=pointVelocity(contactPoint);
     const wheelLongSpeed=wheelVelocity.dot(wheelForward);
     const wheelLateralSpeed=wheelVelocity.dot(wheelRight);
-    car.wheelSpin[item.index]+=wheelLongSpeed/wheelRadius*dt;
+    car.wheelSpin[item.index]-=wheelLongSpeed/wheelRadius*dt;
 
     const slideAmount=Math.abs(wheelLateralSpeed)
       +(item.isRear?Math.max(0,throttleInput)*0.6:0);
@@ -1728,13 +1759,13 @@ function updateVehicleVisuals() {
     const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-wheelSteer);
     const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),renderState.wheelSpin[i]);
     wheel.quaternion.copy(steerQ).multiply(spinQ);
-    const top= new THREE.Vector3(side*.50,.10,-.98);
+    const top= new THREE.Vector3(side*.50,.10,-1.28);
     const lowerHub=hub.clone().add(new THREE.Vector3(-side*.12,.10,0));
     const upperHub=hub.clone().add(new THREE.Vector3(0,.24,0));
-    const lowerFrontPivot=new THREE.Vector3(side*.22,-.34,-.74);
-    const lowerRearPivot=new THREE.Vector3(side*.22,-.34,-1.36);
-    const upperFrontPivot=new THREE.Vector3(side*.34,-.02,-.78);
-    const upperRearPivot=new THREE.Vector3(side*.34,-.02,-1.30);
+    const lowerFrontPivot=new THREE.Vector3(side*.22,-.34,-1.04);
+    const lowerRearPivot=new THREE.Vector3(side*.22,-.34,-1.66);
+    const upperFrontPivot=new THREE.Vector3(side*.34,-.02,-1.08);
+    const upperRearPivot=new THREE.Vector3(side*.34,-.02,-1.60);
     setBeam(frontArms[i*4],lowerFrontPivot,lowerHub);
     setBeam(frontArms[i*4+1],lowerRearPivot,lowerHub);
     setBeam(frontArms[i*4+2],upperFrontPivot,upperHub);
@@ -1754,7 +1785,7 @@ function updateVehicleVisuals() {
     shock.group.scale.set(1,Math.max(.36,dir.length()),1);
   }
 
-  const rearCenterLocal=new THREE.Vector3(0,-.22-renderState.rearHeave,1.08);
+  const rearCenterLocal=new THREE.Vector3(0,-.22-renderState.rearHeave,REAR_AXLE_DISTANCE);
   // The axle beam is positioned separately to keep one continuous solid housing.
   const axleLeft=new THREE.Vector3(-trackHalf*Math.cos(renderState.rearRoll),-trackHalf*Math.sin(renderState.rearRoll),0);
   const axleRight=new THREE.Vector3(trackHalf*Math.cos(renderState.rearRoll),trackHalf*Math.sin(renderState.rearRoll),0);
@@ -1772,7 +1803,7 @@ function updateVehicleVisuals() {
   diffHousing.scale.set(1,1,1.15);
 
   const rearShockStarts=[
-    new THREE.Vector3(-.72,.02,1.32),new THREE.Vector3(.72,.02,1.32)
+    new THREE.Vector3(-.72,.02,1.62),new THREE.Vector3(.72,.02,1.62)
   ];
   for(let i=0;i<2;i++) {
     const side=i===0?-1:1;
@@ -1785,8 +1816,8 @@ function updateVehicleVisuals() {
     rearShockVisuals[i].group.scale.set(1,Math.max(.36,dir.length()),1);
     const linkOuterA=hub.clone().add(new THREE.Vector3(0,.04,.03));
     const linkOuterB=hub.clone().add(new THREE.Vector3(0,.03,-.05));
-    const linkInnerA=new THREE.Vector3(side*.62,-.34,1.45);
-    const linkInnerB=new THREE.Vector3(side*.55,-.28,.76);
+    const linkInnerA=new THREE.Vector3(side*.62,-.34,1.75);
+    const linkInnerB=new THREE.Vector3(side*.55,-.28,1.06);
     setBeam(rearLinks[i],linkInnerA,linkOuterA);
     setBeam(rearLinks[i+2],linkInnerB,linkOuterB);
     rearJoints[i*4].position.copy(linkInnerA);
@@ -1794,7 +1825,7 @@ function updateVehicleVisuals() {
     rearJoints[i*4+2].position.copy(linkInnerB);
     rearJoints[i*4+3].position.copy(linkOuterB);
   }
-  setBeam(rearLinks[4],new THREE.Vector3(-.78,-.29,1.02),rightHub.clone().add(new THREE.Vector3(0,.08,0)));
+  setBeam(rearLinks[4],new THREE.Vector3(-.78,-.29,1.32),rightHub.clone().add(new THREE.Vector3(0,.08,0)));
 }
 
 function updateHud() {

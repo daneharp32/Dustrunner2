@@ -474,8 +474,8 @@ const START_Z=22;
 const START_HEIGHT=.6723;
 const START_FRONT_LENGTH=.502;
 const START_REAR_HEAVE=.505;
-const FRONT_AXLE_DISTANCE=1.38;
-const REAR_AXLE_DISTANCE=1.38;
+const FRONT_AXLE_DISTANCE=1.57;
+const REAR_AXLE_DISTANCE=1.57;
 const TRACK_HALF_WIDTH=1.08;
 const WHEELBASE=FRONT_AXLE_DISTANCE+REAR_AXLE_DISTANCE;
 
@@ -893,8 +893,8 @@ addLoftedShell(bodywork,[
 // Arches include clearance for the suspension's full compression travel.
 // Wheel centers can rise to y=-.39 front and y=-.42 rear; the raised arch
 // crowns sit above the tire+tread envelope at those limits.
-const frontWheelArch={z:-1.08,y:-.78,radiusZ:.80,radiusY:1.04,flareX:1.26};
-const rearWheelArch={z:1.08,y:-.70,radiusZ:.82,radiusY:.97,flareX:1.31};
+const frontWheelArch={z:-1.23,y:-.78,radiusZ:.80,radiusY:1.04,flareX:1.26};
+const rearWheelArch={z:1.23,y:-.70,radiusZ:.82,radiusY:.97,flareX:1.31};
 const archStartAngle=40*Math.PI/180;
 const archEndAngle=Math.PI-archStartAngle;
 function wheelArchPoint(arch,angle) {
@@ -1341,8 +1341,8 @@ const tireDescriptors=[
 const chassisContactPoints=[
   // Front/rear bumpers, main floor, cab roof rails and outer side sills now
   // follow the stretched body and the relocated 2.76-unit wheelbase.
-  new THREE.Vector3(-.78,-.37,-1.38),new THREE.Vector3(.78,-.37,-1.38),
-  new THREE.Vector3(-.78,-.37,1.38),new THREE.Vector3(.78,-.37,1.38),
+  new THREE.Vector3(-.78,-.37,-1.57),new THREE.Vector3(.78,-.37,-1.57),
+  new THREE.Vector3(-.78,-.37,1.57),new THREE.Vector3(.78,-.37,1.57),
   new THREE.Vector3(-.70,.98,-.79),new THREE.Vector3(.70,.98,-.79),
   new THREE.Vector3(-.70,.98,.79),new THREE.Vector3(.70,.98,.79),
   new THREE.Vector3(-.91,.12,-1.10),new THREE.Vector3(.91,.12,-1.10),
@@ -1763,13 +1763,13 @@ function updateVehicleVisuals() {
     const steerQ=new THREE.Quaternion().setFromAxisAngle(upLocal,-wheelSteer);
     const spinQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),renderState.wheelSpin[i]);
     wheel.quaternion.copy(steerQ).multiply(spinQ);
-    const top= new THREE.Vector3(side*.50,.10,-1.28);
+    const top= new THREE.Vector3(side*.50,.10,-1.47);
     const lowerHub=hub.clone().add(new THREE.Vector3(-side*.12,.10,0));
     const upperHub=hub.clone().add(new THREE.Vector3(0,.24,0));
-    const lowerFrontPivot=new THREE.Vector3(side*.22,-.34,-1.04);
-    const lowerRearPivot=new THREE.Vector3(side*.22,-.34,-1.66);
-    const upperFrontPivot=new THREE.Vector3(side*.34,-.02,-1.08);
-    const upperRearPivot=new THREE.Vector3(side*.34,-.02,-1.60);
+    const lowerFrontPivot=new THREE.Vector3(side*.22,-.34,-1.23);
+    const lowerRearPivot=new THREE.Vector3(side*.22,-.34,-1.85);
+    const upperFrontPivot=new THREE.Vector3(side*.34,-.02,-1.27);
+    const upperRearPivot=new THREE.Vector3(side*.34,-.02,-1.79);
     setBeam(frontArms[i*4],lowerFrontPivot,lowerHub);
     setBeam(frontArms[i*4+1],lowerRearPivot,lowerHub);
     setBeam(frontArms[i*4+2],upperFrontPivot,upperHub);
@@ -1807,7 +1807,7 @@ function updateVehicleVisuals() {
   diffHousing.scale.set(1,1,1.15);
 
   const rearShockStarts=[
-    new THREE.Vector3(-.72,.02,1.62),new THREE.Vector3(.72,.02,1.62)
+    new THREE.Vector3(-.72,.02,1.81),new THREE.Vector3(.72,.02,1.81)
   ];
   for(let i=0;i<2;i++) {
     const side=i===0?-1:1;
@@ -1820,8 +1820,8 @@ function updateVehicleVisuals() {
     rearShockVisuals[i].group.scale.set(1,Math.max(.36,dir.length()),1);
     const linkOuterA=hub.clone().add(new THREE.Vector3(0,.04,.03));
     const linkOuterB=hub.clone().add(new THREE.Vector3(0,.03,-.05));
-    const linkInnerA=new THREE.Vector3(side*.62,-.34,1.75);
-    const linkInnerB=new THREE.Vector3(side*.55,-.28,1.06);
+    const linkInnerA=new THREE.Vector3(side*.62,-.34,1.94);
+    const linkInnerB=new THREE.Vector3(side*.55,-.28,1.25);
     setBeam(rearLinks[i],linkInnerA,linkOuterA);
     setBeam(rearLinks[i+2],linkInnerB,linkOuterB);
     rearJoints[i*4].position.copy(linkInnerA);
@@ -1829,7 +1829,7 @@ function updateVehicleVisuals() {
     rearJoints[i*4+2].position.copy(linkInnerB);
     rearJoints[i*4+3].position.copy(linkOuterB);
   }
-  setBeam(rearLinks[4],new THREE.Vector3(-.78,-.29,1.32),rightHub.clone().add(new THREE.Vector3(0,.08,0)));
+  setBeam(rearLinks[4],new THREE.Vector3(-.78,-.29,1.51),rightHub.clone().add(new THREE.Vector3(0,.08,0)));
 }
 
 function updateHud() {
